@@ -15,7 +15,16 @@ export type StopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'aborted' | 'e
 // 'acp' is an outside agent (Claude Code, Codex, Gemini CLI) reached through the
 // local bridge. It runs its own loop, so it is a ChatSession (acp/session.ts)
 // rather than an AgentProvider, and createProvider refuses it.
-export type ProviderId = 'anthropic' | 'openrouter' | 'custom' | 'webllm' | 'chrome' | 'acp'
+// 'hosted' is the free tier through noodles.gl's own proxy, for a first answer
+// before any setup
+export type ProviderId =
+  | 'anthropic'
+  | 'openrouter'
+  | 'custom'
+  | 'webllm'
+  | 'chrome'
+  | 'acp'
+  | 'hosted'
 
 export type AgentContent =
   | { type: 'text'; text: string }

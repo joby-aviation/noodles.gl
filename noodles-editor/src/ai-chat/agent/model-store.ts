@@ -60,6 +60,7 @@ export function getEnvModel(provider: ProviderId): string | undefined {
     case 'webllm':
     case 'chrome':
     case 'acp':
+    case 'hosted':
       return undefined
   }
 }
