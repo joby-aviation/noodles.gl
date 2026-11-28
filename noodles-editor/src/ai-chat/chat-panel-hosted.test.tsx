@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getKeysStore } from '../noodles/keys-store'
+import { analytics } from '../utils/analytics'
 import { HostedTierError, resetHostedStatus, useHostedUsageStore } from './agent/providers/hosted'
 import { AgentSession } from './agent/session'
 import type { AgentProvider } from './agent/types'
@@ -95,6 +96,7 @@ describe('ChatPanel on the free tier', () => {
   })
 
   it('sends the quick start question without waiting for Send', async () => {
+    const track = vi.spyOn(analytics, 'track')
     const sendSpy = vi
       .spyOn(AgentSession.prototype, 'send')
       .mockResolvedValue({ message: 'Here is a heatmap.', toolCalls: [] })
@@ -104,6 +106,15 @@ describe('ChatPanel on the free tier', () => {
     await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledOnce())
     expect(sendSpy.mock.calls[0][0].message).toBe('Show pickups as a heatmap')
     await vi.waitFor(() => expect(screen.getByText(/1 of 2 messages left/)).toBeTruthy())
+    expect(track).toHaveBeenCalledWith('ai_message_sent', {
+      provider: 'hosted',
+      source: 'quick_start',
+    })
+    expect(track).toHaveBeenCalledWith('ai_reply_received', {
+      provider: 'hosted',
+      outcome: 'answered',
+      toolCallCount: 0,
+    })
   })
 
   it('keeps the conversation after the last free message and offers setup', async () => {
@@ -137,6 +148,7 @@ describe('ChatPanel on the free tier', () => {
   })
 
   it('stops offering the free tier when the proxy says it is used up', async () => {
+    const track = vi.spyOn(analytics, 'track')
     vi.spyOn(AgentSession.prototype, 'send').mockRejectedValue(
       new HostedTierError('free_limit', 'The free tier covers 2 messages per conversation')
     )
@@ -147,6 +159,12 @@ describe('ChatPanel on the free tier', () => {
 
     await vi.waitFor(() => expect(screen.getByText(/end of the free tier/)).toBeTruthy())
     expect(useHostedUsageStore.getState().exhausted).toBe(true)
+    expect(track).toHaveBeenCalledWith('ai_message_sent', { provider: 'hosted', source: 'typed' })
+    expect(track).toHaveBeenCalledWith('ai_reply_received', {
+      provider: 'hosted',
+      outcome: 'failed',
+      toolCallCount: 0,
+    })
   })
 
   it('does not spend a message when the tier is busy', async () => {

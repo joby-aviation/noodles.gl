@@ -100,6 +100,8 @@ Opening a saved project by its URL (`/projects/:name`, which is where Recent pro
 | `edge_added` | `count` | use-project-modifications.ts |
 | `edge_deleted` | `count` | use-project-modifications.ts |
 | `starter_node_selected` | `operatorType` | doc-noodles.tsx |
+| `ai_message_sent` | `provider`, `source` (`typed`, `quick_start` for a Quick Start request that sent itself); never the text | chat-panel.tsx |
+| `ai_reply_received` | `provider`, `outcome` (`answered`, `stopped`, `failed`), `toolCallCount` | chat-panel.tsx |
 | `ai_modification_proposed` | `provider, modificationCount` | chat-panel.tsx |
 | `ai_modification_proposal_resolved` | `provider, outcome, modificationCount` | chat-panel.tsx |
 

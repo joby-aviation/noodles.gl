@@ -536,7 +536,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     if (!initialMessage || autoSentRef.current === initialMessage) return
     if (!session || shouldShowOnboarding || messages.length > 0 || loading) return
     autoSentRef.current = initialMessage
-    if (pendingRequest) sendMessage(pendingRequest)
+    if (pendingRequest) sendMessage(pendingRequest, 'quick_start')
   })
 
   // Auto-scroll to bottom
@@ -551,7 +551,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
 
   const handleSend = () => sendMessage(input)
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, source: 'typed' | 'quick_start' = 'typed') => {
     if (!text.trim() || !session) return
     if (hostedSpent) {
       openSetup()
@@ -560,6 +560,8 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     // Refused while a turn runs or stops, or a proposal waits
     const run = turns.begin()
     if (!run) return
+    // Never the text: only that a message went out, and to what
+    analytics.track('ai_message_sent', { provider: providerId, source })
 
     const userMessage: Message = {
       role: 'user',
@@ -593,6 +595,11 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
       })
       if (!turns.isCurrent(run.runId)) return
       if (onHostedTier) recordHostedMessage()
+      analytics.track('ai_reply_received', {
+        provider: providerId,
+        outcome: run.signal.aborted ? 'stopped' : 'answered',
+        toolCallCount: response.toolCalls?.length ?? 0,
+      })
 
       // An aborted run still returns whatever it had produced, which is worth
       // keeping — the user stopped it, they did not undo it
@@ -628,6 +635,11 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     } catch (error) {
       debugAiChat('Error sending message:', error)
       if (!turns.isCurrent(run.runId)) return
+      analytics.track('ai_reply_received', {
+        provider: providerId,
+        outcome: 'failed',
+        toolCallCount: 0,
+      })
 
       // Check error type and provide helpful messages
       if (error instanceof HostedTierError && error.failure !== 'other') {
