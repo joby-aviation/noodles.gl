@@ -917,7 +917,7 @@ describe('ChatPanel turn analytics', () => {
     expect(JSON.stringify(track.mock.calls)).not.toContain('SECRET-PROMPT')
   })
 
-  it('tells a Quick Start request sent as it arrived from what is typed after it', async () => {
+  it('counts a Quick Start request once, and what is typed after it as typed', async () => {
     getKeysStore().setBrowserKey('anthropic', 'sk-ant-test')
     vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.' })
     const track = vi.spyOn(analytics, 'track')
@@ -928,11 +928,17 @@ describe('ChatPanel turn analytics', () => {
 
     await send()
     await send('Now animate it')
+    // A new conversation puts the request back in the input; it was counted already
+    fireEvent.click(screen.getByTitle('Start New Conversation'))
+    await vi.waitFor(() =>
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(PROMPT)
+    )
+    await send('Something else')
 
     const sources = chatEvents(track)
       .filter(([event]) => event === 'chat_message_sent')
       .map(([, props]) => props?.source)
-    expect(sources).toEqual(['quick_start', 'typed'])
+    expect(sources).toEqual(['quick_start', 'typed', 'typed'])
     expect(JSON.stringify(track.mock.calls)).not.toContain('SECRET-PROMPT')
   })
 })

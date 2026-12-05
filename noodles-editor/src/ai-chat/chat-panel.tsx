@@ -450,12 +450,16 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
 
   // Handle initial message from quick start modal
   // Kept until the next send, so analytics can tell a Quick Start request sent as it arrived
-  // from one the user changed first
+  // from one the user changed first. Each request counts once: a new conversation puts it in
+  // the input again, but what is sent from there is typed.
   const quickStartRequestRef = useRef<string | undefined>(undefined)
+  const countedQuickStartRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (initialMessage && isVisible && messages.length === 0) {
       setInput(initialMessage)
-      quickStartRequestRef.current = initialMessage
+      if (countedQuickStartRef.current !== initialMessage) {
+        quickStartRequestRef.current = initialMessage
+      }
     }
   }, [initialMessage, isVisible, messages.length])
 
@@ -516,6 +520,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
       turnIndex: messages.filter(m => m.role === 'user').length + 1,
       hasScreenshot: Boolean(screenshot),
     })
+    if (quickStartRequestRef.current) countedQuickStartRef.current = quickStartRequestRef.current
     quickStartRequestRef.current = undefined
 
     let proposal: ModificationProposal | null = null
