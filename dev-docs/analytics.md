@@ -71,7 +71,8 @@ VITE_GA_MEASUREMENT_ID=G-XXXXXXXXXX
 |-------|-----------|----------|
 | `project_created` | `method` | menu.tsx |
 | `project_imported` | - | menu.tsx |
-| `project_saved` | `storageType, isFirstSave` | menu.tsx |
+| `project_saved` | `storageType, promoted, automatic` | project-files.tsx; `automatic` when a new project moves to browser storage on its own |
+| `project_downloaded` | `storageType, source` | doc-noodles.tsx, project-files.tsx; `source: 'save'` when Save downloads because the browser has no folder picker |
 | `project_save_failed` | `storageType, error` | menu.tsx |
 | `project_exported` | `storageType` | menu.tsx |
 | `project_opened` | `storageType, source` | menu.tsx, doc-noodles.tsx, project-not-found-dialog.tsx |

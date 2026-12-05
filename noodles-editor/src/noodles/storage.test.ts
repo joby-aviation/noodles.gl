@@ -74,6 +74,35 @@ const createMockDirectoryHandle = (name: string): FileSystemDirectoryHandle => {
   } as unknown as FileSystemDirectoryHandle
 }
 
+// Whether the page is handling a click, which the browser needs before it shows a picker
+const clicked = (isActive: boolean) =>
+  Object.defineProperty(navigator, 'userActivation', { value: { isActive }, configurable: true })
+const unclick = () => {
+  delete (navigator as { userActivation?: unknown }).userActivation
+}
+
+describe('a folder project with no folder remembered', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    unclick()
+  })
+
+  it('asks for no folder without a click, as when an autosave runs on its own', async () => {
+    clicked(false)
+    vi.mocked(directoryHandleCache.getCachedHandle).mockResolvedValue(null)
+    // Browsers refuse the picker without a click
+    vi.mocked(filesystem.selectDirectory).mockRejectedValue(
+      new DOMException('Must be handling a user gesture', 'SecurityError')
+    )
+
+    const result = await save('fileSystemAccess', 'new', {} as NoodlesProjectJSON, new Map())
+
+    expect(filesystem.selectDirectory).not.toHaveBeenCalled()
+    expect(result.success).toBe(false)
+    expect(!result.success && result.error.type).toBe('not-found')
+  })
+})
+
 describe('storage.ts', () => {
   beforeEach(() => {
     fetchMock.resetMocks()
@@ -84,6 +113,7 @@ describe('storage.ts', () => {
 
   afterEach(() => {
     vi.clearAllMocks()
+    unclick()
   })
 
   describe('readAsset', () => {
@@ -158,6 +188,7 @@ describe('storage.ts', () => {
 
     describe('fileSystemAccess storage type', () => {
       it('prompts user to select directory when handle not found in cache', async () => {
+        clicked(true)
         const mockHandle = createMockDirectoryHandle('test-project')
 
         // Mock: no cached handle found
@@ -223,6 +254,7 @@ describe('storage.ts', () => {
       })
 
       it('re-prompts when cached handle is invalid', async () => {
+        clicked(true)
         const oldMockHandle = createMockDirectoryHandle('test-project')
         const newMockHandle = createMockDirectoryHandle('test-project')
 

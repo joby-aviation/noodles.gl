@@ -8,10 +8,16 @@ import s from './breadcrumbs.module.css'
 interface BreadcrumbsProps {
   projectName?: string
   hasUnsavedChanges?: boolean
+  // Kept in this browser's storage: say so, since nobody picked a folder for it
+  savedInBrowser?: boolean
 }
 
 // The project and the subnets the network editor is inside, each a step back up to it
-export const Breadcrumbs: FC<BreadcrumbsProps> = ({ projectName, hasUnsavedChanges }) => {
+export const Breadcrumbs: FC<BreadcrumbsProps> = ({
+  projectName,
+  hasUnsavedChanges,
+  savedInBrowser,
+}) => {
   const network = useEditor(st => st.network)
   const doc = useEditor(st => st.doc)
   const segments: { id?: string; name: string }[] = []
@@ -47,6 +53,14 @@ export const Breadcrumbs: FC<BreadcrumbsProps> = ({ projectName, hasUnsavedChang
           </button>
         </Fragment>
       ))}
+      {savedInBrowser && (
+        <span
+          className={s.storageNote}
+          title="This project is kept in this browser's storage. Save As puts it in a folder; Download saves a zip."
+        >
+          {hasUnsavedChanges ? 'Unsaved changes' : 'Saved in this browser'}
+        </span>
+      )}
     </div>
   )
 }

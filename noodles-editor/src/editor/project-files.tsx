@@ -27,10 +27,21 @@ import {
 } from '../noodles/utils/filesystem'
 import { shouldBlockKeyboardShortcut } from '../noodles/utils/input-detection'
 import { memoryProjectStore } from '../noodles/utils/memory-project-store'
-import { type NoodlesProjectJSON, safeStringify } from '../noodles/utils/serialization'
+import {
+  type NoodlesProjectJSON,
+  safeStringify,
+  saveProjectLocally,
+} from '../noodles/utils/serialization'
 import { analytics } from '../utils/analytics'
 import { docStore } from './doc-store'
-import { dismissNotFound, openFile, routePath, savedAs, useProjectOpen } from './project-open'
+import {
+  dismissNotFound,
+  keepNewProjectInBrowser,
+  openFile,
+  routePath,
+  savedAs,
+  useProjectOpen,
+} from './project-open'
 
 interface ProjectFilesOptions {
   projectName: string | null
@@ -87,7 +98,7 @@ export function useProjectFiles({
   onNewProject,
   onImport,
 }: ProjectFilesOptions) {
-  const { currentDirectory, setCurrentDirectory, setError } = useFileSystemStore()
+  const { currentDirectory, setCurrentDirectory, setError, support } = useFileSystemStore()
   const opened = useProjectOpen()
   const notFound = opened.status === 'not-found' ? opened.kind : null
   const problem = opened.status === 'not-found' ? opened.problem : undefined
@@ -137,6 +148,13 @@ export function useProjectFiles({
         if (!projectName) return
         // An example or a new project is only in memory until the user picks a folder for it
         if (storageType === 'memory') {
+          // No folder picker in this browser: the project downloads as a zip instead
+          if (!support.fileSystemAccess) {
+            const saved = snapshot()
+            await saveProjectLocally(projectName, saved.json, 'memory', new Map())
+            analytics.track('project_downloaded', { storageType: 'memory', source: 'save' })
+            return
+          }
           try {
             const directory = await selectDirectory()
             if (!(await requestPermission(directory, 'readwrite'))) return
@@ -161,7 +179,23 @@ export function useProjectFiles({
         markSaved(saved)
         analytics.track('project_saved', { storageType })
       }),
-    [projectName, storageType, savedTo, reportError, setError, setCurrentDirectory]
+    [projectName, storageType, savedTo, reportError, setError, setCurrentDirectory, support]
+  )
+
+  // A new project with something in it moves to this browser's storage, keeping the document
+  // in the editor as it is. It stays in memory when the browser can't keep it.
+  const keepInBrowser = useCallback(
+    () =>
+      queueSave(async () => {
+        const saved = snapshot()
+        const name = await keepNewProjectInBrowser(saved.json)
+        if (!name || !stillOpen(saved)) return
+        getKeysStore().moveKeyOverridesTo(keysProjectId('/projects', name))
+        navigate(routePath('/projects', name), { replace: true })
+        markSaved(saved)
+        analytics.track('project_saved', { storageType: 'opfs', promoted: true, automatic: true })
+      }),
+    [navigate]
   )
 
   // Save As, step 1: pick the folder, then ask what to bring along
@@ -302,6 +336,7 @@ export function useProjectFiles({
 
   return {
     onSaveProject,
+    keepInBrowser,
     onSaveAs,
     onRename: canRename ? () => setRenaming(true) : undefined,
     dialogs,

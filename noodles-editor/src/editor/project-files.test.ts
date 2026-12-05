@@ -7,6 +7,7 @@ import { useFileSystemStore } from '../noodles/filesystem-store'
 import { getKeysStore } from '../noodles/keys-store'
 import { load, save } from '../noodles/storage'
 import { selectDirectory } from '../noodles/utils/filesystem'
+import { saveProjectLocally } from '../noodles/utils/serialization'
 import { docStore } from './doc-store'
 import { projectJson, queueSave, useProjectFiles } from './project-files'
 import { closeProject, openRoute, type RoutePrefix, useProjectOpen } from './project-open'
@@ -22,6 +23,10 @@ vi.mock('../noodles/utils/filesystem', async importOriginal => ({
   selectDirectory: vi.fn(),
   requestPermission: vi.fn(async () => true),
   writeFileToDirectory: vi.fn(async () => {}),
+}))
+vi.mock('../noodles/utils/serialization', async importOriginal => ({
+  ...(await importOriginal<typeof import('../noodles/utils/serialization')>()),
+  saveProjectLocally: vi.fn(async () => {}),
 }))
 vi.mock('../noodles/utils/directory-handle-cache', () => ({
   directoryHandleCache: { cacheHandle: vi.fn(async () => {}), subscribe: () => () => {} },
@@ -134,6 +139,44 @@ describe('saving', () => {
       currentProjectName: 'flights',
       activeStorageType: 'fileSystemAccess',
     })
+  })
+})
+
+describe('saving a project only in memory', () => {
+  beforeEach(() => {
+    useFileSystemStore.getState().reset()
+    docStore().load(docNamed('new'))
+    docStore().edit(d => ({ ...d, name: 'edited' }))
+  })
+  afterEach(() => {
+    cleanup()
+    closeProject()
+    vi.mocked(selectDirectory).mockReset()
+    vi.mocked(saveProjectLocally).mockClear()
+    navigate.mockClear()
+  })
+
+  it('shows nothing when the folder picker is closed, and keeps the project as it was', async () => {
+    vi.mocked(selectDirectory).mockRejectedValueOnce(
+      new DOMException('The user aborted a request.', 'AbortError')
+    )
+    await expect(files('new', 'memory').onSaveProject()).resolves.toBeUndefined()
+    expect(useFileSystemStore.getState().error).toBe(null)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(docStore().get().dirty).toBe(true)
+  })
+
+  it('downloads it as a zip when the browser has no folder picker', async () => {
+    useFileSystemStore.setState({ support: { fileSystemAccess: false, opfs: true } })
+    await files('new', 'memory').onSaveProject()
+    expect(selectDirectory).not.toHaveBeenCalled()
+    expect(saveProjectLocally).toHaveBeenCalledWith(
+      'new',
+      expect.objectContaining({ name: 'edited' }),
+      'memory',
+      new Map()
+    )
+    expect(useFileSystemStore.getState().error).toBe(null)
   })
 })
 
