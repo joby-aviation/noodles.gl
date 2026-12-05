@@ -67,6 +67,26 @@ describe('QuickStartModal file drop', () => {
     expect(navigate).toHaveBeenCalledWith('/projects/new')
   })
 
+  it('opens the file chooser from the keyboard only on the empty zone', async () => {
+    render(<QuickStartModal open onOpenChange={() => {}} />)
+    // The dialog renders in a portal, outside render's container
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const chooser = vi.spyOn(input, 'click').mockImplementation(() => {})
+    const zone = screen.getByText('Drop your data file here').closest('[role="button"]')!
+
+    fireEvent.keyDown(zone, { key: 'Enter' })
+    expect(chooser).toHaveBeenCalledTimes(1)
+
+    dropFile('cities.csv', cities)
+    await vi.waitFor(() => screen.getByRole('button', { name: 'Open with the AI assistant' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open with the AI assistant' }), {
+      key: 'Enter',
+    })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Show on map' }), { key: ' ' })
+
+    expect(chooser).toHaveBeenCalledTimes(1)
+  })
+
   it('imports a CSV without coordinates instead of leaving it behind', async () => {
     render(<QuickStartModal open onOpenChange={() => {}} />)
     const file = dropFile('sales.csv', sales)
