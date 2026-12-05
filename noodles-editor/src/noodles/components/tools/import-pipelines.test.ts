@@ -305,6 +305,16 @@ describe('createImportDoc layout', () => {
     expect(built.nodes.find(n => n.op === 'scatter')?.x).toBe(-350)
   })
 
+  it('keeps a PMTiles reader where it was put, since it draws in no deck', () => {
+    const built = createImportDoc({
+      doc: fresh,
+      url: '@/tiles.pmtiles',
+      format: 'pmtiles',
+      basePosition: center,
+    })
+    expect(built.nodes.map(n => [n.op, n.x, n.y])).toEqual([['pmtiles', 300, 200]])
+  })
+
   it('keeps the base position when it already reads into the deck', () => {
     const doc: EditorDoc = { ...EMPTY, nodes: [{ ...fresh.nodes[0], x: 2000 }] }
     const built = geojson(doc, { x: 0, y: 0 })

@@ -169,7 +169,10 @@ export interface ImportDocOptions {
  */
 export function createImportDoc(options: ImportDocOptions): ImportDoc {
   const built = scaffold(options)
-  placeBeforeDeck(options.doc, built.nodes, built.deckId, options.nodeSize)
+  // A PMTiles reader draws in no deck, so it stays where it was put
+  if (options.format !== 'pmtiles') {
+    placeBeforeDeck(options.doc, built.nodes, built.deckId, options.nodeSize)
+  }
   return built
 }
 
