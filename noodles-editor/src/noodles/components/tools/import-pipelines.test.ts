@@ -93,6 +93,7 @@ describe('isImportable / isBinaryFormat', () => {
   it('accepts supported extensions only', () => {
     expect(isImportable('a.csv')).toBe(true)
     expect(isImportable('a.pmtiles')).toBe(true)
+    expect(isImportable('Parks.ZIP')).toBe(true)
     expect(isImportable('a.png')).toBe(false)
     expect(isImportable('README')).toBe(false)
   })

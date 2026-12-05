@@ -108,6 +108,24 @@ describe('QuickStartModal file drop', () => {
     expect(getPendingQuickStartAction()).toBeNull()
   })
 
+  it('says what a dropped zip holds when nothing in it imports', async () => {
+    const JSZip = (await import('jszip')).default
+    const archive = new JSZip()
+    archive.file('photo.png', 'png')
+    const bytes = await archive.generateAsync({ type: 'arraybuffer' })
+    render(<QuickStartModal open onOpenChange={() => {}} />)
+    const zone = screen.getByText('Drop your data file here').closest('[role="button"]')!
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File([bytes], 'photos.zip', { type: 'application/zip' }))
+    act(() => {
+      zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+    })
+
+    await vi.waitFor(() => screen.getByText(/photos.zip holds nothing Noodles can read/))
+    expect(screen.queryByText(/Please upload/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show on map' })).toBeNull()
+  })
+
   it('opens the smallest featured example when closed without a choice', () => {
     render(<QuickStartModal open onOpenChange={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
