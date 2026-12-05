@@ -16,7 +16,8 @@ async function fixture(url: string, name: string): Promise<File> {
 async function zipOf(name: string, files: Record<string, string>): Promise<File> {
   const zip = new JSZip()
   for (const [path, text] of Object.entries(files)) zip.file(path, text)
-  return new File([await zip.generateAsync({ type: 'arraybuffer' })], name)
+  const bytes = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' })
+  return new File([bytes], name)
 }
 
 async function failure(file: File): Promise<ZipImportError> {
@@ -54,7 +55,9 @@ describe('fileFromZip: zipped shapefiles', () => {
     collection.features.forEach((feature: { properties: object; geometry: Polygon }, i: number) => {
       expect(feature.properties).toEqual({ name: PARKS[i].name, area_ha: PARKS[i].area_ha })
       expect(feature.geometry.type).toBe('Polygon')
-      expect(ringBounds(feature.geometry)).toEqual(PARKS[i].box)
+      ringBounds(feature.geometry).forEach((v, j) => {
+        expect(v).toBeCloseTo(PARKS[i].box[j], 9)
+      })
     })
   })
 
@@ -91,6 +94,53 @@ describe('fileFromZip: zipped shapefiles', () => {
     const collection = JSON.parse(await (await fileFromZip(zip)).text())
     expect(collection.features).toHaveLength(3)
     expect(collection.features[0].properties).toEqual({})
+  })
+
+  // NTF (Paris): longitudes from the Paris meridian, 2.33722917° east of Greenwich
+  const paris = (unit: string) =>
+    'GEOGCS["GCS_NTF_Paris",DATUM["D_NTF",SPHEROID["Clarke_1880_IGN",6378249.2,293.4660212936269]],' +
+    `PRIMEM["Paris",2.33722917],${unit}]`
+  const westWith = async (prj: string) => {
+    const source = await JSZip.loadAsync(await (await fixture(wgs84Url, 'parks.zip')).arrayBuffer())
+    source.file('parks.prj', prj)
+    const zip = new File([await source.generateAsync({ type: 'arraybuffer' })], 'parks.zip')
+    const collection = JSON.parse(await (await fileFromZip(zip)).text())
+    return ringBounds(collection.features[0].geometry)[0]
+  }
+
+  it('converts a geographic CRS on another prime meridian to WGS84', async () => {
+    const west = await westWith(paris('UNIT["Degree",0.0174532925199433]'))
+    // Within the few metres the NTF datum shift moves it
+    expect(west).toBeCloseTo(103.812 + 2.33722917, 3)
+  })
+
+  it('reads a geographic CRS in grads', async () => {
+    // The fixture's numbers read as grads east of Paris: 103.812 grad is 93.4308°
+    const west = await westWith(paris('UNIT["Grad",0.01570796326794897]'))
+    expect(west).toBeCloseTo(103.812 * 0.9 + 2.33722917, 3)
+  })
+
+  it('stops reading a zip that expands past its budget', async () => {
+    // A megabyte of one character compresses to about a kilobyte
+    const zip = await zipOf('bomb.zip', { 'rows.csv': 'a'.repeat(1024 * 1024) })
+    expect(zip.size).toBeLessThan(16 * 1024)
+    const error = await fileFromZip(zip, { maxExpandedBytes: 64 * 1024 }).then(
+      () => undefined,
+      (e: unknown) => e
+    )
+    expect(error).toBeInstanceOf(ZipImportError)
+    expect((error as ZipImportError).reason).toBe('zip_too_large')
+    expect((error as ZipImportError).message).toContain('rows.csv')
+  })
+
+  it('counts every part of a shapefile against the budget', async () => {
+    const zip = await fixture(wgs84Url, 'parks.zip')
+    // The .shp alone is about 500 bytes
+    const error = await fileFromZip(zip, { maxExpandedBytes: 600 }).then(
+      () => undefined,
+      (e: unknown) => e
+    )
+    expect((error as ZipImportError).reason).toBe('zip_too_large')
   })
 
   it('names the shapefiles when a zip holds more than one', async () => {

@@ -8,6 +8,12 @@ import { extensionOf } from './import-pipelines'
 // its own: a shapefile becomes GeoJSON in lng/lat, so it is detected and framed like one, and a
 // single CSV, TSV, JSON or GeoJSON file is imported as it is.
 
+/**
+ * How much a zip may expand to as it is read. Its own size says little: a few kilobytes of
+ * zeros can expand to gigabytes, so entries are read against this budget and stop at it.
+ */
+export const MAX_EXPANDED_BYTES = 250 * 1024 * 1024
+
 /** Formats a zip may hold on their own, imported as if picked directly. */
 const ZIPPED_FORMATS = ['csv', 'tsv', 'json', 'geojson']
 
@@ -19,6 +25,7 @@ export type ZipFailReason =
   | 'zip_multiple_files'
   | 'zip_shapefile_unreadable'
   | 'zip_unknown_projection'
+  | 'zip_too_large'
 
 export class ZipImportError extends Error {
   constructor(
@@ -45,6 +52,72 @@ const stemOf = (path: string) => {
   return ext ? path.slice(0, -ext.length - 1) : path
 }
 
+/** JSZip's documented StreamHelper, which its type declarations leave out. */
+interface EntryStream {
+  on(event: 'data', listener: (chunk: Uint8Array) => void): EntryStream
+  on(event: 'error', listener: (error: Error) => void): EntryStream
+  on(event: 'end', listener: () => void): EntryStream
+  resume(): EntryStream
+  pause(): EntryStream
+}
+const streamOf = (entry: JSZip.JSZipObject) =>
+  (entry as unknown as { internalStream(type: 'uint8array'): EntryStream }).internalStream(
+    'uint8array'
+  )
+
+/** Reads entries out of one zip, all of them together within a number of bytes. */
+class EntryReader {
+  private left: number
+
+  constructor(
+    private readonly zipName: string,
+    private readonly limit: number
+  ) {
+    this.left = limit
+  }
+
+  /** An entry's bytes, read in chunks so that one past the budget stops as it crosses it. */
+  bytes(entry: JSZip.JSZipObject): Promise<Uint8Array> {
+    return new Promise((resolve, reject) => {
+      const chunks: Uint8Array[] = []
+      let size = 0
+      const stream = streamOf(entry)
+      stream
+        .on('data', chunk => {
+          size += chunk.length
+          if (size > this.left) {
+            stream.pause()
+            const limit = Math.max(1, Math.round(this.limit / (1024 * 1024)))
+            reject(
+              new ZipImportError(
+                'zip_too_large',
+                `${this.zipName} expands to more than ${limit} MB, more than Noodles imports from a zip. Unzip it and import ${basename(entry.name)} on its own.`
+              )
+            )
+            return
+          }
+          chunks.push(chunk)
+        })
+        .on('error', reject)
+        .on('end', () => {
+          this.left -= size
+          const out = new Uint8Array(size)
+          let offset = 0
+          for (const chunk of chunks) {
+            out.set(chunk, offset)
+            offset += chunk.length
+          }
+          resolve(out)
+        })
+        .resume()
+    })
+  }
+
+  async text(entry: JSZip.JSZipObject): Promise<string> {
+    return new TextDecoder().decode(await this.bytes(entry))
+  }
+}
+
 /** The files in a zip, without folders and the metadata macOS and Windows add. */
 function filesIn(zip: JSZip): JSZip.JSZipObject[] {
   return Object.values(zip.files).filter(entry => {
@@ -59,7 +132,10 @@ function filesIn(zip: JSZip): JSZip.JSZipObject[] {
  * What a zip holds, as a file to import in its place: GeoJSON for a shapefile, else the one
  * data file in it. Throws a ZipImportError naming what was found when it holds neither.
  */
-export async function fileFromZip(zipFile: File): Promise<File> {
+export async function fileFromZip(
+  zipFile: File,
+  { maxExpandedBytes = MAX_EXPANDED_BYTES } = {}
+): Promise<File> {
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(await zipFile.arrayBuffer())
@@ -70,6 +146,7 @@ export async function fileFromZip(zipFile: File): Promise<File> {
     )
   }
   const files = filesIn(zip)
+  const reader = new EntryReader(zipFile.name, maxExpandedBytes)
   if (files.length === 0) {
     throw new ZipImportError('zip_empty', `${zipFile.name} is empty. ${SUPPORTED}`)
   }
@@ -82,12 +159,12 @@ export async function fileFromZip(zipFile: File): Promise<File> {
         'Unzip it and import one .shp at a time, with its .shx and .dbf.'
     )
   }
-  if (shapefiles.length === 1) return shapefileToGeoJson(zipFile.name, shapefiles[0], files)
+  if (shapefiles.length === 1) return shapefileToGeoJson(zipFile.name, shapefiles[0], files, reader)
 
   const data = files.filter(f => ZIPPED_FORMATS.includes(extensionOf(f.name)))
   if (data.length === 1) {
     const [entry] = data
-    return new File([await entry.async('arraybuffer')], basename(entry.name))
+    return new File([(await reader.bytes(entry)) as Uint8Array<ArrayBuffer>], basename(entry.name))
   }
   if (data.length > 1) {
     throw new ZipImportError(
@@ -106,7 +183,8 @@ export async function fileFromZip(zipFile: File): Promise<File> {
 async function shapefileToGeoJson(
   zipName: string,
   shp: JSZip.JSZipObject,
-  files: JSZip.JSZipObject[]
+  files: JSZip.JSZipObject[],
+  reader: EntryReader
 ): Promise<File> {
   // Its other files share its path, in any letter case: parks.shp, parks.DBF
   const stem = stemOf(shp.name).toLowerCase()
@@ -116,13 +194,15 @@ async function shapefileToGeoJson(
   const prj = part('prj')
   const cpg = part('cpg')
 
+  // Read first, so a zip past the size budget says so rather than that it can't be read
+  const shpBytes = await reader.bytes(shp)
+  const dbfBytes = dbf ? await reader.bytes(dbf) : null
+  const encoding = encodingOf(cpg ? await reader.text(cpg) : undefined)
+  const prjText = prj ? await reader.text(prj) : undefined
+
   let collection: Awaited<ReturnType<typeof readShapefile>>
   try {
-    collection = await readShapefile(
-      await shp.async('uint8array'),
-      dbf ? await dbf.async('uint8array') : null,
-      { encoding: encodingOf(cpg ? await cpg.async('string') : undefined) }
-    )
+    collection = await readShapefile(shpBytes, dbfBytes, { encoding })
   } catch (error) {
     const detail = error instanceof Error && error.message ? ` (${error.message})` : ''
     throw new ZipImportError(
@@ -131,7 +211,7 @@ async function shapefileToGeoJson(
     )
   }
 
-  const toLngLat = projectionOf(prj ? await prj.async('string') : undefined, collection, zipName)
+  const toLngLat = projectionOf(prjText, collection, zipName)
   const features = collection.features.map(feature => ({
     type: 'Feature' as const,
     properties: feature.properties ?? {},
@@ -158,9 +238,12 @@ export function encodingOf(cpg: string | undefined): string {
 
 type Project = (point: number[]) => number[]
 
+/** Degrees in one of an angular unit other than the degree, as proj4 names them. */
+const ANGLE_DEGREES: Record<string, number> = { grad: 0.9, gon: 0.9, radian: 180 / Math.PI }
+
 /**
- * How to bring a shapefile's coordinates to lng/lat, from its .prj: nothing when they are
- * already longitudes and latitudes.
+ * How to bring a shapefile's coordinates to WGS84 lng/lat, from its .prj: nothing without one
+ * when they already look like longitudes and latitudes.
  */
 function projectionOf(
   prj: string | undefined,
@@ -180,10 +263,14 @@ function projectionOf(
     )
   }
   let converter: proj4.Converter
+  let scale = 1
   try {
+    // Geographic CRSs are converted too: another prime meridian (Paris) or datum moves them
     converter = proj4(wkt, 'EPSG:4326')
-    // Any geographic CRS is lng/lat already, within the metres a datum shift moves it
-    if ((proj4.Proj(wkt) as { projName?: string }).projName === 'longlat') return undefined
+    // proj4 reads a geographic CRS's angles as degrees whatever its unit, so grads are scaled
+    const source = proj4.Proj(wkt) as { projName?: string; units?: string }
+    if (source.projName === 'longlat')
+      scale = ANGLE_DEGREES[String(source.units).toLowerCase()] ?? 1
   } catch {
     if (looksLngLat()) return undefined
     const name = /^\w+\["([^"]+)"/.exec(wkt)?.[1]
@@ -193,7 +280,7 @@ function projectionOf(
     )
   }
   return point => {
-    const [x, y] = converter.forward([point[0], point[1]])
+    const [x, y] = converter.forward([point[0] * scale, point[1] * scale])
     return point.length > 2 ? [x, y, ...point.slice(2)] : [x, y]
   }
 }
