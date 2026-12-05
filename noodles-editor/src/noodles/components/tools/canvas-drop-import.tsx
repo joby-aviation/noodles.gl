@@ -35,7 +35,7 @@ interface CanvasDropImportProps {
 // opening the Import Data dialog first. The pipeline lands where the file was
 // dropped. Listeners are on the window so a drop over a node still counts.
 export function CanvasDropImport({ pendingFile, onPendingFileHandled }: CanvasDropImportProps) {
-  const { screenToFlowPosition, getNodes } = useReactFlow()
+  const { screenToFlowPosition } = useReactFlow()
   const [state, setState] = useState<'idle' | 'active' | 'importing'>('idle')
   const [notice, setNotice] = useState<Notice | null>(null)
   const setError = useCallback(
@@ -159,29 +159,17 @@ export function CanvasDropImport({ pendingFile, onPendingFileHandled }: CanvasDr
     }
   }, [getBasePosition, importFile, setError])
 
-  // Import the quick start file into the project that was opened for it. Placed to
-  // the left of the existing renderer so its edges run left to right.
+  // Import the quick start file into the project that was opened for it. The import goes
+  // to the left of the project's deck, so its wires run left to right.
   useEffect(() => {
     if (!pendingFile || !currentProjectName) return
     onPendingFileHandled?.()
-    const renderer = getNodes().find(node => node.type === 'DeckRendererOp')
-    const position = renderer
-      ? { x: renderer.position.x - 1000, y: renderer.position.y }
-      : getBasePosition()
     setState('importing')
-    importFile(pendingFile, position, 'quickstart')
+    importFile(pendingFile, getBasePosition(), 'quickstart')
       .then(result => setNotice(detectionNotice(result)))
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to import file'))
       .finally(() => setState('idle'))
-  }, [
-    pendingFile,
-    currentProjectName,
-    onPendingFileHandled,
-    getNodes,
-    getBasePosition,
-    importFile,
-    setError,
-  ])
+  }, [pendingFile, currentProjectName, onPendingFileHandled, getBasePosition, importFile, setError])
 
   // Clear the banner on its own so it can't linger over the graph
   useEffect(() => {

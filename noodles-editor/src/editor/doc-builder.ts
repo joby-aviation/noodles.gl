@@ -11,6 +11,8 @@ export interface Built {
   edges: DocEdge[]
   /** The node to select and frame: the one holding what the user asked for. */
   primaryNodeId: string
+  /** The deck its layers draw in, when it draws any. */
+  deckId?: string
 }
 
 /** How features are drawn when a tool draws them: fill, outline and point colors, 0–255. */
@@ -140,25 +142,118 @@ export class DocBuilder {
   }
 
   built(primaryNodeId: string): Built {
-    return { nodes: this.nodes, edges: this.edges, primaryNodeId }
+    return { nodes: this.nodes, edges: this.edges, primaryNodeId, deckId: this.deckRef?.id }
   }
 }
 
-/** Where a tool's nodes go: to the right of the network's nodes, level with the top ones. */
+/** The size a node is drawn at, when the page knows it. */
+export type NodeSize = (id: string) => { w: number; h: number } | undefined
+
+// What a node takes when its drawn size is unknown, as a tool's new nodes always are: about the
+// widest and tallest of the nodes a tool adds (a source with its ports, a deck)
+const NODE_W = 220
+const NODE_H = 180
+// From the last column of new nodes to the deck they draw in, left edge to left edge
+const DECK_PITCH = 350
+// Between nodes stacked one below another
+const ROW_GAP = 80
+
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+/**
+ * Moves the nodes a tool built so they read left to right into the deck they draw in. A new
+ * deck goes a column right of the rightmost new node. With the document's own deck, the new
+ * nodes stay where they were put if they end left of it and clear of the nodes already there;
+ * otherwise their last column goes a column left of the deck, level with it or below the first
+ * nodes in the way. Existing nodes never move. `size` gives the drawn size of existing nodes.
+ */
+export function placeBeforeDeck(
+  doc: EditorDoc,
+  nodes: DocNode[],
+  deckId: string,
+  size: NodeSize = () => undefined
+): void {
+  const newDeck = nodes.find(n => n.id === deckId)
+  const others = nodes.filter(n => n !== newDeck)
+  if (others.length === 0) return
+  const right = Math.max(...others.map(n => n.x))
+  if (newDeck) {
+    newDeck.x = right + DECK_PITCH
+    return
+  }
+  const deck = doc.nodes.find(n => n.id === deckId)
+  if (!deck || deck.parent !== others[0].parent) return
+
+  const here = doc.nodes.filter(n => n.parent === deck.parent)
+  const rect = (n: DocNode): Rect => {
+    const s = size(n.id)
+    return { x: n.x, y: n.y, w: s?.w ?? NODE_W, h: s?.h ?? NODE_H }
+  }
+  const taken = here.map(rect)
+  const left = Math.min(...others.map(n => n.x))
+  const top = Math.min(...others.map(n => n.y))
+  const bottom = Math.max(...others.map(n => n.y + NODE_H))
+  const width = right + NODE_W - left
+  // The new nodes' bounds with them at x, y, and half a gap around
+  const m = ROW_GAP / 2
+  const at = (x: number, y: number): Rect => ({
+    x: x - m,
+    y: y - m,
+    w: width + 2 * m,
+    h: bottom - top + 2 * m,
+  })
+  const inTheWay = (box: Rect) => taken.filter(t => overlaps(box, t))
+
+  // Where the tool put them, when that already reads into the deck
+  if (right + DECK_PITCH <= deck.x && inTheWay(at(left, top)).length === 0) return
+
+  // Else a column left of the deck, moved down past whatever is in the way
+  const x = deck.x - DECK_PITCH - (right - left)
+  let y = deck.y
+  for (let hit = inTheWay(at(x, y)); hit.length; hit = inTheWay(at(x, y))) {
+    y = Math.max(...hit.map(t => t.y + t.h)) + ROW_GAP
+  }
+  for (const n of others) {
+    n.x += x - left
+    n.y += y - top
+  }
+}
+
+/** Where a tool starts its nodes: right of the network's nodes, level with the top ones. */
 export function besideNetwork(doc: EditorDoc, network?: string): { x: number; y: number } {
   const here = doc.nodes.filter(n => n.parent === network)
   if (here.length === 0) return { x: 0, y: 0 }
   return { x: Math.max(...here.map(n => n.x)) + 400, y: Math.min(...here.map(n => n.y)) }
 }
 
+/**
+ * Where a tool's nodes go once built: left of the deck they draw in, or of their network's deck
+ * when they draw nothing, so the deck stays the rightmost node (see placeBeforeDeck).
+ */
+export function placeBuilt(doc: EditorDoc, built: Built, size?: NodeSize): void {
+  const parent = built.nodes[0]?.parent
+  const deckId = built.deckId ?? doc.nodes.find(n => n.op === 'deck' && n.parent === parent)?.id
+  if (deckId) placeBeforeDeck(doc, built.nodes, deckId, size)
+}
+
 /** Add what a tool built to the store's document in one edit, and select its main node. */
 export function commitBuilt(
   store: {
+    get(): { doc: EditorDoc }
     edit(fn: (doc: EditorDoc) => void, tag?: string): void
     set(patch: { selection: string[] }): void
   },
   built: Built
 ): void {
+  placeBuilt(store.get().doc, built)
   store.edit(d => {
     d.nodes.push(...built.nodes)
     d.edges.push(...built.edges)

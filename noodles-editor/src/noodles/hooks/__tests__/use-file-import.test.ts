@@ -27,6 +27,7 @@ const flow = vi.hoisted(() => ({
   setEdges: vi.fn(),
   setNodes: vi.fn(),
   fitView: vi.fn(),
+  getNode: vi.fn(() => undefined),
   getNodes: vi.fn(() => []),
   getEdges: vi.fn(() => []),
 }))
