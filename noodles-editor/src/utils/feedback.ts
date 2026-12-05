@@ -1,7 +1,7 @@
 // "Send feedback": answers go to a PostHog survey in API mode, so the form is our own UI.
-// With analytics on (or not yet decided) the answers go through posthog.capture and are linked
-// to the session. With analytics declined they go straight to PostHog's capture endpoint with
-// only the typed answers: no session, person, page or device properties.
+// With analytics on (or not yet decided) the answers carry the visit's PostHog ids and are linked
+// to the session. With analytics declined they carry only the typed answers: no session,
+// person, page or device properties.
 
 import posthog from 'posthog-js'
 import { create } from 'zustand'
@@ -88,17 +88,37 @@ export function surveyResponseProperties(
 
 export type SendResult = { ok: true } | { ok: false; reason: 'unavailable' | 'blocked' }
 
+interface VisitIds {
+  distinctId: string
+  sessionId?: string
+}
+
+// This visit's PostHog ids, so a response links to its session and replay. Null when PostHog
+// never loaded.
+function visitIdsOf(): VisitIds | null {
+  try {
+    const distinctId = posthog.get_distinct_id()
+    if (!distinctId) return null
+    return { distinctId, sessionId: posthog.get_session_id() || undefined }
+  } catch {
+    return null
+  }
+}
+
 interface SendDeps {
   apiKey?: string
   host?: string
   surveyId?: string
   declined?: boolean
   fetchFn?: typeof fetch
-  capture?: (event: string, props: Record<string, unknown>) => unknown
+  visitIds?: () => VisitIds | null
+  currentUrl?: string
   newId?: () => string
 }
 
-// Sends one feedback response. Only called from the form's Send button.
+// Sends one feedback response and waits for PostHog to accept it, so a blocked or failed request
+// shows as failed. Only called from the form's Send button. Sent by fetch rather than
+// posthog.capture, which queues the event and can't say whether it arrived.
 export async function sendFeedback(
   answers: FeedbackAnswers,
   source: FeedbackSource,
@@ -111,24 +131,23 @@ export async function sendFeedback(
   const newId = deps.newId ?? (() => crypto.randomUUID())
   if (!apiKey || !surveyId) return { ok: false, reason: 'unavailable' }
 
-  const props = surveyResponseProperties(surveyId, answers, newId())
-
-  if (!declined) {
-    const capture =
-      deps.capture ??
-      ((event: string, p: Record<string, unknown>) =>
-        posthog.capture(event, p, { send_instantly: true }))
-    try {
-      // posthog.capture returns nothing when PostHog never loaded (an ad blocker, usually)
-      const result = capture('survey sent', { ...props, feedbackSource: source })
-      if (result) return { ok: true }
-    } catch (error) {
-      debugAnalytics('Feedback capture failed:', error)
-    }
-    return { ok: false, reason: 'blocked' }
+  const props: Record<string, unknown> = surveyResponseProperties(surveyId, answers, newId())
+  let distinctId: string
+  if (declined) {
+    // A one-off event under a fresh anonymous id, with nothing but the answers
+    distinctId = newId()
+    Object.assign(props, { $process_person_profile: false, $geoip_disable: true })
+  } else {
+    const visit = (deps.visitIds ?? visitIdsOf)()
+    distinctId = visit?.distinctId ?? newId()
+    Object.assign(props, {
+      feedbackSource: source,
+      $current_url: deps.currentUrl ?? window.location.href,
+      ...(visit?.sessionId ? { $session_id: visit.sessionId } : {}),
+      ...(visit ? {} : { $process_person_profile: false }),
+    })
   }
 
-  // Analytics declined: a one-off event under a fresh anonymous id, with nothing but the answers
   const fetchFn = deps.fetchFn ?? fetch
   try {
     const res = await fetchFn(`${host}/i/v0/e/`, {
@@ -137,8 +156,8 @@ export async function sendFeedback(
       body: JSON.stringify({
         api_key: apiKey,
         event: 'survey sent',
-        distinct_id: newId(),
-        properties: { ...props, $process_person_profile: false, $geoip_disable: true },
+        distinct_id: distinctId,
+        properties: props,
       }),
     })
     return res.ok ? { ok: true } : { ok: false, reason: 'blocked' }

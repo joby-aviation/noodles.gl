@@ -53,6 +53,29 @@ describe('FeedbackDialog', () => {
     expect(screen.getByText('Thanks, your note was sent.')).toBeTruthy()
   })
 
+  it('should leave a reopened form alone when an earlier send finishes', async () => {
+    let finish: (r: { ok: true }) => void = () => {}
+    const send = vi.fn(() => new Promise<{ ok: true }>(resolve => (finish = resolve)))
+    render(<FeedbackDialog send={send} />)
+    openDialog()
+    fireEvent.change(screen.getByLabelText('What were you trying to do?'), {
+      target: { value: 'first note' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    act(() => useFeedbackStore.getState().closeFeedback())
+    openDialog()
+    fireEvent.change(screen.getByLabelText('What were you trying to do?'), {
+      target: { value: 'second note' },
+    })
+    await act(async () => finish({ ok: true }))
+
+    expect(screen.queryByText('Thanks, your note was sent.')).toBeNull()
+    expect(
+      (screen.getByLabelText('What were you trying to do?') as HTMLTextAreaElement).value
+    ).toBe('second note')
+  })
+
   it('should ask what they asked the AI only after that choice', () => {
     render(<FeedbackDialog send={vi.fn()} />)
     openDialog()

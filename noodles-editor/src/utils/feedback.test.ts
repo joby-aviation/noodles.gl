@@ -66,43 +66,68 @@ describe('feedback', () => {
     expect(looksLikeEmail('not an email')).toBe(false)
   })
 
-  it('should capture through PostHog with the session when analytics is on', async () => {
-    const capture = vi.fn(() => ({ uuid: 'x' }))
-    const fetchFn = vi.fn()
+  const okFetch = () => vi.fn(async () => new Response('{}', { status: 200 }))
+  const bodyOf = (fetchFn: ReturnType<typeof okFetch>) =>
+    JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
+
+  it("should send with the visit's PostHog ids when analytics is on", async () => {
+    const fetchFn = okFetch()
     const result = await sendFeedback(answers, 'menu', {
       declined: false,
-      capture,
       fetchFn,
+      visitIds: () => ({ distinctId: 'person-1', sessionId: 'session-1' }),
+      currentUrl: 'https://app.noodles.gl/examples/nyc-taxis',
       newId: () => 'sub',
     })
     expect(result).toEqual({ ok: true })
-    expect(fetchFn).not.toHaveBeenCalled()
-    expect(capture).toHaveBeenCalledWith(
-      'survey sent',
-      expect.objectContaining({ $survey_id: 'survey-1', feedbackSource: 'menu' })
-    )
+    const body = bodyOf(fetchFn)
+    expect(body.distinct_id).toBe('person-1')
+    expect(body.properties).toMatchObject({
+      $survey_id: 'survey-1',
+      $survey_response: 'Map my stores from a spreadsheet',
+      feedbackSource: 'menu',
+      $session_id: 'session-1',
+      $current_url: 'https://app.noodles.gl/examples/nyc-taxis',
+    })
+    expect(body.properties.$process_person_profile).toBeUndefined()
   })
 
-  it('should report a send PostHog dropped', async () => {
+  it('should still send, unlinked, when PostHog never loaded', async () => {
+    const fetchFn = okFetch()
+    await sendFeedback(answers, 'menu', {
+      declined: false,
+      fetchFn,
+      visitIds: () => null,
+      newId: () => 'anon',
+    })
+    const body = bodyOf(fetchFn)
+    expect(body.distinct_id).toBe('anon')
+    expect(body.properties.$session_id).toBeUndefined()
+    expect(body.properties.$process_person_profile).toBe(false)
+  })
+
+  it('should report a send PostHog rejected', async () => {
+    const fetchFn = vi.fn(async () => new Response('', { status: 503 }))
     const result = await sendFeedback(answers, 'menu', {
       declined: false,
-      capture: () => undefined,
+      fetchFn,
+      visitIds: () => ({ distinctId: 'p' }),
     })
     expect(result).toEqual({ ok: false, reason: 'blocked' })
   })
 
   it('should send only the typed answers when analytics is declined', async () => {
-    const capture = vi.fn()
-    const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }))
+    const fetchFn = okFetch()
+    const visitIds = vi.fn(() => ({ distinctId: 'person-1', sessionId: 'session-1' }))
     const result = await sendFeedback(answers, 'import_failed', {
       declined: true,
       host: 'https://ph.example/',
-      capture,
+      visitIds,
       fetchFn,
       newId: () => 'anon',
     })
     expect(result).toEqual({ ok: true })
-    expect(capture).not.toHaveBeenCalled()
+    expect(visitIds).not.toHaveBeenCalled()
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://ph.example/i/v0/e/')
     const body = JSON.parse(init.body as string)

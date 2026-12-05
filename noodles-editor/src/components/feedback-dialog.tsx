@@ -40,10 +40,13 @@ export function FeedbackDialog({ send = sendFeedback }: FeedbackDialogProps) {
   const [status, setStatus] = useState<Status>('editing')
   const [declined, setDeclined] = useState(false)
   const sent = useRef(false)
+  // Counts openings, so a send that finishes after the form was closed leaves the next one alone
+  const opening = useRef(0)
 
   // Fresh form each time it opens; consent can change between opens
   useEffect(() => {
     if (!open) return
+    opening.current += 1
     setTryingTo('')
     setFoundVia('')
     setAskedAi('')
@@ -69,7 +72,9 @@ export function FeedbackDialog({ send = sendFeedback }: FeedbackDialogProps) {
     e.preventDefault()
     if (!canSend) return
     setStatus('sending')
+    const thisOpening = opening.current
     const result = await send({ tryingTo, foundVia, askedAi, email }, source)
+    if (thisOpening !== opening.current || !useFeedbackStore.getState().open) return
     if (result.ok) {
       sent.current = true
       setStatus('sent')

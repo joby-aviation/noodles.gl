@@ -214,9 +214,10 @@ The website's "Use with your AI agent" section sends `agent_prompt_copied` too, 
 
 - Responses go by question index, so the survey in PostHog must list its questions in this order: `$survey_response` "What were you trying to do?" (open text), `$survey_response_1` "How did you find Noodles?" (single choice, spelled as in `FOUND_VIA_CHOICES`), `$survey_response_2` "What did you ask it?" (open text, sent only with the "ChatGPT / AI assistant" choice), `$survey_response_3` "Email (optional)" (open text). Blank answers are left out.
 - `feedbackSource`, and `reason`: `menu`, `consent_banner`, `import_failed` (a canvas drop, the Import Data dialog or the Quick Start dialog could not import a file) or `ai_setup_closed` (Close on the assistant's setup panel)
-- These are the only events that carry typed text. They go through `posthog.capture` directly, not `analytics.track`, because `track()` strips `email` and would send GA an event name it rejects.
-- **Analytics declined:** nothing is sent until Send, and the form says so. `survey sent` then goes to PostHog's capture endpoint (`/i/v0/e/`) by `fetch`, under a new random `distinct_id`, with only the answers, `$process_person_profile: false` and `$geoip_disable: true`: no session, page, device or `feedbackSource`. `survey shown`, `survey dismissed` and `feedback_nudge_shown` are not sent.
-- A send PostHog drops (an ad blocker, or `posthog.capture` returning nothing) shows "Couldn't send" with a link to GitHub issues.
+- These are the only events that carry typed text. None go through `analytics.track`, which strips `email` and would send GA an event name it rejects.
+- `survey sent` goes to PostHog's capture endpoint (`/i/v0/e/`) by `fetch`, and the form shows thanks only once PostHog accepts it; `posthog.capture` queues events and can't say whether one arrived. With analytics on (or undecided) it carries the visit's `distinct_id`, `$session_id` and `$current_url`, so the response links to the session.
+- **Analytics declined:** nothing is sent until Send, and the form says so. `survey sent` then goes under a new random `distinct_id`, with only the answers, `$process_person_profile: false` and `$geoip_disable: true`: no session, page, device or `feedbackSource`. `survey shown`, `survey dismissed` and `feedback_nudge_shown` are not sent.
+- A failed or blocked send shows "Couldn't send" with a link to GitHub issues, and the answers stay in the form to try again. A send that finishes after the form was closed is ignored.
 
 ### AI Assistant
 
