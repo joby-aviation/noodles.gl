@@ -55,6 +55,9 @@ const DEFAULT_DAILY_MESSAGES_PER_IP = 10
 const DEFAULT_DAILY_REQUESTS_PER_IP = 50
 const DEFAULT_DAILY_REQUESTS = 400
 const LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60
+// Messages remembered per IP, so a refused reply asked again still counts once
+// when other tabs or people on the same IP sent messages in between
+const RECENT_MESSAGES = 8
 // An agent turn makes several requests in a row, which can trip a per-minute
 // token limit halfway through. Waiting it out beats failing the turn.
 const MAX_RATE_LIMIT_RETRIES = 2
@@ -322,7 +325,7 @@ async function admitDaily(
   const [ipValue, globalValue] = await Promise.all([kv.get(ipKey), kv.get(globalKey)])
   const counts = parseCounts(ipValue)
   const total = Number(globalValue) || 0
-  const newMessage = message !== null && message !== counts.last
+  const newMessage = message !== null && !counts.recent.includes(message)
 
   if (
     (newMessage &&
@@ -338,7 +341,7 @@ async function admitDaily(
   const next = {
     messages: counts.messages + (newMessage ? 1 : 0),
     requests: counts.requests + 1,
-    last: message ?? counts.last,
+    recent: newMessage ? [...counts.recent, message].slice(-RECENT_MESSAGES) : counts.recent,
   }
   await Promise.all([
     kv.put(ipKey, JSON.stringify(next), { expirationTtl: LIMIT_TTL_SECONDS }),
@@ -350,22 +353,25 @@ async function admitDaily(
 interface DailyCounts {
   messages: number
   requests: number
-  // Fingerprint of the last message counted
-  last?: string
+  // Fingerprints of the latest messages counted, oldest first
+  recent: string[]
 }
 
 function parseCounts(value: string | null): DailyCounts {
   try {
     const parsed = value
-      ? (JSON.parse(value) as { messages?: unknown; requests?: unknown; last?: unknown })
+      ? (JSON.parse(value) as { messages?: unknown; requests?: unknown; recent?: unknown })
       : {}
+    const recent = Array.isArray(parsed.recent)
+      ? parsed.recent.filter((entry): entry is string => typeof entry === 'string')
+      : []
     return {
       messages: Number(parsed.messages) || 0,
       requests: Number(parsed.requests) || 0,
-      last: typeof parsed.last === 'string' ? parsed.last : undefined,
+      recent,
     }
   } catch {
-    return { messages: 0, requests: 0 }
+    return { messages: 0, requests: 0, recent: [] }
   }
 }
 
