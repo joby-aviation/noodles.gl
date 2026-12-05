@@ -18,10 +18,13 @@ Five things to know before changing it:
    has to vanish from discovery *and* dispatch together. Tools with
    `audience: 'external'` (`export_video`, `get_export_status`) are WebMCP-only:
    the lookups hide them unless passed `{ includeExternal: true }`.
-2. **Only 5 tools are sent by default.** `list_nodes`, `get_node_info`,
-   `get_node_output`, `apply_modifications`, `find_tools`. The model calls
-   `find_tools({query})` to unlock the rest, so a new tool needs a good description —
-   that description is how it gets found.
+2. **Only 7 tools are sent by default.** `list_nodes`, `get_node_info`,
+   `get_node_output`, `apply_modifications`, `get_operator_schema`,
+   `get_documentation`, `find_tools`. The model calls `find_tools({query})` to unlock
+   the rest, so a new tool needs a good description — that description is how it
+   gets found. The system prompt names only these seven: Groq, which runs the free
+   tier, refuses a reply that calls a tool the request did not send, and
+   `tool-router.test.ts` fails when the prompt names any other.
 3. **Every tool result is capped** by `agent/result-budget.ts` against the provider's
    context window. A tool that returns unbounded data will be truncated, so return
    ids and previews rather than whole objects (see `listNodes`).

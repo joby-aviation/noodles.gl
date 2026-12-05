@@ -175,11 +175,14 @@ async function proxyCompletion(
   if (!ip) return error(403, 'The free tier only serves the Noodles.gl editor')
 
   // A request that ends in a user message starts a new answer; the ones after it
-  // in the same turn end in tool results
-  const newMessage = body.messages?.at(-1)?.role === 'user'
+  // in the same turn end in tool results. The assistant asks again with the same
+  // messages when the provider refuses a reply, so the message is fingerprinted
+  // and that second ask is not counted as a second message.
+  const last = body.messages?.at(-1)
+  const message = last?.role === 'user' ? await messageFingerprint(body.messages ?? []) : null
   let limit: DailyLimit
   try {
-    limit = await admitDaily(kv, env, ip, newMessage)
+    limit = await admitDaily(kv, env, ip, message)
   } catch {
     return error(503, 'The free tier is not available right now')
   }
@@ -311,7 +314,7 @@ async function admitDaily(
   kv: KVNamespace,
   env: HostedLlmEnv,
   ip: string,
-  newMessage: boolean
+  message: string | null
 ): Promise<DailyLimit> {
   const day = new Date().toISOString().slice(0, 10)
   const ipKey = `ip:${ip}:${day}`
@@ -319,6 +322,7 @@ async function admitDaily(
   const [ipValue, globalValue] = await Promise.all([kv.get(ipKey), kv.get(globalKey)])
   const counts = parseCounts(ipValue)
   const total = Number(globalValue) || 0
+  const newMessage = message !== null && message !== counts.last
 
   if (
     (newMessage &&
@@ -334,6 +338,7 @@ async function admitDaily(
   const next = {
     messages: counts.messages + (newMessage ? 1 : 0),
     requests: counts.requests + 1,
+    last: message ?? counts.last,
   }
   await Promise.all([
     kv.put(ipKey, JSON.stringify(next), { expirationTtl: LIMIT_TTL_SECONDS }),
@@ -342,13 +347,33 @@ async function admitDaily(
   return 'ok'
 }
 
-function parseCounts(value: string | null): { messages: number; requests: number } {
+interface DailyCounts {
+  messages: number
+  requests: number
+  // Fingerprint of the last message counted
+  last?: string
+}
+
+function parseCounts(value: string | null): DailyCounts {
   try {
-    const parsed = value ? (JSON.parse(value) as { messages?: unknown; requests?: unknown }) : {}
-    return { messages: Number(parsed.messages) || 0, requests: Number(parsed.requests) || 0 }
+    const parsed = value
+      ? (JSON.parse(value) as { messages?: unknown; requests?: unknown; last?: unknown })
+      : {}
+    return {
+      messages: Number(parsed.messages) || 0,
+      requests: Number(parsed.requests) || 0,
+      last: typeof parsed.last === 'string' ? parsed.last : undefined,
+    }
   } catch {
     return { messages: 0, requests: 0 }
   }
+}
+
+// 64 bits of a hash over the user messages so far: enough to tell a repeated ask
+// from a new message, and nothing to read the message back from
+async function messageFingerprint(messages: Array<{ role?: unknown; content?: unknown }>) {
+  const asked = messages.filter(m => m?.role === 'user').map(m => m.content)
+  return (await sha256Hex(JSON.stringify(asked))).slice(0, 16)
 }
 
 // A setting that is not a positive whole number falls back to the default

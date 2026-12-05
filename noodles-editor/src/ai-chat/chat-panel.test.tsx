@@ -922,14 +922,13 @@ describe('ChatPanel turn analytics', () => {
 
   it('counts a Quick Start request once, and what is typed after it as typed', async () => {
     getKeysStore().setBrowserKey('anthropic', 'sk-ant-test')
-    vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.' })
+    const sendSpy = vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.' })
     const track = vi.spyOn(analytics, 'track')
     await renderPanel(PROMPT)
-    await vi.waitFor(() =>
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(PROMPT)
-    )
+    // The request sends itself once the session is up
+    await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(screen.getByText('Done.')).toBeTruthy())
 
-    await send()
     await send('Now animate it')
     // A new conversation puts the request back in the input; it was counted already
     fireEvent.click(screen.getByTitle('Start New Conversation'))
