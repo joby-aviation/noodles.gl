@@ -1,5 +1,6 @@
 import posthog, { type BeforeSendFn } from 'posthog-js'
 import { debugAnalytics } from './debug'
+import { isWebGLContextError } from './webgl-support'
 
 const ANALYTICS_CONSENT_KEY = 'noodles-analytics-consent'
 const ERROR_CAPTURE_CONSENT_KEY = 'noodles-error-capture-consent'
@@ -68,7 +69,13 @@ export const filterExceptionEvent: BeforeSendFn = event => {
     return null
   }
 
-  // Rule 3: local development sessions (dev server or local preview build)
+  // Rule 3: a browser without WebGL. The map area explains it and `webgl_unavailable` counts it.
+  if (messages.some(m => typeof m === 'string' && isWebGLContextError(m))) {
+    debugAnalytics('Filtered WebGL context failure from PostHog')
+    return null
+  }
+
+  // Rule 4: local development sessions (dev server or local preview build)
   if (isDevSessionUrl(props.$current_url)) {
     debugAnalytics('Filtered exception from local dev session')
     return null

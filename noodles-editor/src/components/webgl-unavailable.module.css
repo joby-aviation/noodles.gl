@@ -1,0 +1,58 @@
+.container {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  padding: 24px;
+  overflow: auto;
+  background-color: var(--color-bg-base, #1a1a1a);
+}
+
+.card {
+  /* Auto margins center the card, and drop to 0 when it is taller than the pane so its top
+     stays scrollable */
+  margin: auto;
+  max-width: 440px;
+  padding: 20px 24px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(255, 255, 255, 0.1));
+  background-color: var(--color-bg-secondary, #222);
+  color: var(--color-text-primary, white);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.text {
+  margin: 0 0 12px;
+  color: var(--color-text-secondary, #bbb);
+}
+
+.subhead {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: var(--color-text-secondary, #bbb);
+}
+
+.steps li + li {
+  margin-top: 4px;
+}
+
+.steps strong,
+.steps code {
+  color: var(--color-text-primary, white);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-text-secondary, #bbb);
+}

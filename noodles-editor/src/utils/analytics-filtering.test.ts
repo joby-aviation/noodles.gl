@@ -281,6 +281,19 @@ describe('PostHog before_send exception filtering', () => {
     })
   })
 
+  describe('WebGL context rule', () => {
+    it('drops the context failure a browser with hardware acceleration off rejects with', () => {
+      const event = autocapturedException(
+        'Failed to create WebGL context: Could not create a WebGL context, VENDOR = 0xffff, DEVICE = 0xffff, GL_VENDOR = Disabled, GL_RENDERER = Disabled, Sandboxed = yes'
+      )
+      expect(runBeforeSend(event)).toBeNull()
+    })
+
+    it("drops MapLibre's context failure", () => {
+      expect(runBeforeSend(autocapturedException('Failed to initialize WebGL'))).toBeNull()
+    })
+  })
+
   describe('error capture opt-out rule', () => {
     it('drops exceptions when error capture is turned off', () => {
       analytics.setErrorCaptureConsent(false)
