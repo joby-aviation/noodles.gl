@@ -1000,6 +1000,7 @@ export default function TimelineEditor() {
       takeScreenshot={takeScreenshot}
       isRendering={isRendering}
       hasUnsavedChanges={noodles.hasUnsavedChanges}
+      savedInBrowser={noodles.savedInBrowser}
       showOverlay={noodles.showOverlay}
       onChangeShowOverlay={noodles.onChangeShowOverlay}
       showDebugInfo={noodles.showDebugInfo}

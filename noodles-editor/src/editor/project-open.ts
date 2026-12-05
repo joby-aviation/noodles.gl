@@ -8,6 +8,9 @@
 // A save that moves the document to a new route (the first save of an example or new project,
 // Save As, Rename) opens that route with the document already in the editor: the route change
 // that follows doesn't read it back from disk, which would drop undo history and selection.
+//
+// A new project starts in memory. Once it has something in it, it moves to this browser's own
+// storage (OPFS) under a name of its own, so it is kept without the user picking a folder.
 
 import type { EditorDoc } from '@noodles.gl/planner'
 import { create } from 'zustand'
@@ -15,9 +18,17 @@ import type { ProjectOpenProblem } from '../noodles/components/project-not-found
 import { useFileSystemStore } from '../noodles/filesystem-store'
 import { getKeysStore, type KeysConfig, keysProjectId } from '../noodles/keys-store'
 import newProjectJSON from '../noodles/new.json'
-import { copyExampleAssetsToMemory, load, openFailureReason } from '../noodles/storage'
-import type { StorageType } from '../noodles/utils/filesystem'
+import {
+  copyExampleAssetsToMemory,
+  copyMemoryDataToDirectory,
+  load,
+  openFailureReason,
+  save,
+} from '../noodles/storage'
+import { directoryHandleCache } from '../noodles/utils/directory-handle-cache'
+import { getOPFSRoot, type StorageType } from '../noodles/utils/filesystem'
 import { memoryProjectStore } from '../noodles/utils/memory-project-store'
+import type { NoodlesProjectJSON } from '../noodles/utils/serialization'
 import { expandTimelineIfAnimated } from '../noodles/utils/timeline-panel'
 import { analytics } from '../utils/analytics'
 import { docStore } from './doc-store'
@@ -50,6 +61,34 @@ export type ProjectOpenState =
 export const useProjectOpen = create<ProjectOpenState>(() => ({ status: 'idle' }))
 
 let latest = 0
+
+/** The route name of a project that is only in memory until it has something in it. */
+export const NEW_PROJECT = 'new'
+
+// Opens and moves still running: an import waits for them, so it writes its file to the
+// project the editor ends up showing
+const underWay = new Set<Promise<unknown>>()
+function track<T>(run: Promise<T>): Promise<T> {
+  underWay.add(run)
+  void run.finally(() => underWay.delete(run)).catch(() => undefined)
+  return run
+}
+
+/**
+ * Resolves once no open or move is under way, or after `timeoutMs`: an open that never
+ * finishes shouldn't hold an import forever.
+ */
+export async function projectSettled(timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (underWay.size > 0) {
+    const left = deadline - Date.now()
+    if (left <= 0) return
+    await Promise.race([
+      Promise.allSettled([...underWay]),
+      new Promise(resolve => setTimeout(resolve, left)),
+    ])
+  }
+}
 
 export const routePath = (prefix: RoutePrefix, name: string | null) =>
   name ? `${prefix}/${name}` : ''
@@ -120,15 +159,26 @@ function failed(token: number, route: string, message: string, error: unknown) {
  * Open what the route names. Does nothing when the editor already has that route open or
  * opening, e.g. the route a save just moved the document to.
  */
-export async function openRoute(
+export function openRoute(
   prefix: RoutePrefix,
   name: string | null,
-  { onExampleOpened }: { onExampleOpened?: (name: string) => void } = {}
+  options: { onExampleOpened?: (name: string) => void } = {}
 ): Promise<void> {
   const route = routePath(prefix, name)
   const state = useProjectOpen.getState()
-  if ((state.status === 'open' || state.status === 'opening') && state.route === route) return
-  const token = begin(route)
+  if ((state.status === 'open' || state.status === 'opening') && state.route === route) {
+    return Promise.resolve()
+  }
+  return track(open(prefix, name, route, begin(route), options))
+}
+
+async function open(
+  prefix: RoutePrefix,
+  name: string | null,
+  route: string,
+  token: number,
+  { onExampleOpened }: { onExampleOpened?: (name: string) => void }
+): Promise<void> {
   const notFound = (kind: 'project' | 'example', problem?: OpenProblem) => {
     if (current(token)) useProjectOpen.setState({ status: 'not-found', route, kind, problem }, true)
   }
@@ -139,15 +189,15 @@ export async function openRoute(
     }
     const keysProject = keysProjectId(prefix, name)
     const inMemory: Location = { directory: null, name, storage: 'memory' }
-    if (name === 'new' || prefix === '/examples') {
+    if (name === NEW_PROJECT || prefix === '/examples') {
       const json = memoryProjectStore.getProjectJson(name)
       if (json) {
         await openJson(token, route, json, name, { keysProject, location: inMemory })
         return
       }
     }
-    if (name === 'new') {
-      await openJson(token, route, newProjectJSON, 'new', { keysProject, location: inMemory })
+    if (name === NEW_PROJECT) {
+      await openJson(token, route, newProjectJSON, NEW_PROJECT, { keysProject, location: inMemory })
       return
     }
     if (prefix === '/examples') {
@@ -166,9 +216,19 @@ export async function openRoute(
       }
       return
     }
-    const storage = useFileSystemStore.getState().activeStorageType
-    const result = await load(storage, name)
+    let storage = useFileSystemStore.getState().activeStorageType
+    let result = await load(storage, name)
     if (!current(token)) return
+    // A project kept in this browser opens by its route too, e.g. after a reload, when the
+    // storage type is back to the browser's default
+    if (!result.success && result.error.type === 'not-found' && storage !== 'opfs') {
+      const kept = await loadFromBrowser(name)
+      if (!current(token)) return
+      if (kept?.success) {
+        storage = 'opfs'
+        result = kept
+      }
+    }
     if (!result.success) {
       const { type, directoryHandle } = result.error
       analytics.track('project_open_failed', {
@@ -200,30 +260,93 @@ export async function openRoute(
  * Open a project file the user picked, such as an import or one the not-found dialog found,
  * under `route`. It overtakes an open still under way.
  */
-export async function openFile(
+export function openFile(
   json: unknown,
   name: string,
   route: string,
   keysProject?: string
 ): Promise<void> {
   const token = begin(route)
+  return track(
+    (async () => {
+      try {
+        await openJson(token, route, json, name, { keysProject })
+      } catch (error) {
+        failed(token, route, 'Error opening project', error)
+      }
+    })()
+  )
+}
+
+async function loadFromBrowser(name: string) {
   try {
-    await openJson(token, route, json, name, { keysProject })
-  } catch (error) {
-    failed(token, route, 'Error opening project', error)
+    const root = await getOPFSRoot()
+    await (await root.getDirectoryHandle(name)).getFileHandle('noodles.json')
+  } catch {
+    return null
   }
+  return load('opfs', name)
 }
 
 /**
  * The open document was saved to a folder: it is now the project at `/projects/<name>`, and
  * navigating there keeps it as it is. Any open still under way is dropped.
  */
-export function savedAs(directory: FileSystemDirectoryHandle, name: string) {
+export function savedAs(
+  directory: FileSystemDirectoryHandle,
+  name: string,
+  storage: StorageType = 'fileSystemAccess'
+) {
   latest += 1
   const fs = useFileSystemStore.getState()
   fs.setCurrentDirectory(directory, name)
-  fs.setActiveStorageType('fileSystemAccess')
+  fs.setActiveStorageType(storage)
   useProjectOpen.setState({ status: 'open', route: routePath('/projects', name) }, true)
+}
+
+// A name no project in this browser or in a remembered folder has: a remembered folder wins
+// when a route names both
+async function unusedName(root: FileSystemDirectoryHandle): Promise<string> {
+  const taken = new Set(await directoryHandleCache.getAllProjectNames().catch(() => []))
+  for await (const entry of root.values()) taken.add(entry.name)
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? 'untitled' : `untitled-${i}`
+    if (!taken.has(name)) return name
+  }
+}
+
+/**
+ * Move the new project from memory to this browser's storage: its document and the files
+ * imported into it get a folder of their own there. Returns the project's name, or null when it
+ * stays in memory, as when the browser has no OPFS or refuses it (private windows can). An
+ * import that starts meanwhile waits for it (`projectSettled`).
+ */
+export function keepNewProjectInBrowser(json: NoodlesProjectJSON): Promise<string | null> {
+  return track(
+    (async () => {
+      const fs = useFileSystemStore.getState()
+      if (fs.activeStorageType !== 'memory' || fs.currentProjectName !== NEW_PROJECT) return null
+      try {
+        const root = await getOPFSRoot()
+        const name = await unusedName(root)
+        const directory = await root.getDirectoryHandle(name, { create: true })
+        const copied = await copyMemoryDataToDirectory(NEW_PROJECT, directory)
+        if (!copied.success) throw copied.error.originalError ?? new Error(copied.error.message)
+        const saved = await save('opfs', name, { ...json, name } as NoodlesProjectJSON, new Map(), {
+          skipGitCommit: true,
+        })
+        if (!saved.success) throw saved.error.originalError ?? new Error(saved.error.message)
+        // Another project opened meanwhile: the copy stays, listed with the others
+        if (useFileSystemStore.getState().currentProjectName !== NEW_PROJECT) return null
+        savedAs(directory, name, 'opfs')
+        memoryProjectStore.deleteProject(NEW_PROJECT)
+        return name
+      } catch (error) {
+        console.warn('[project] keeping the new project in memory:', error)
+        return null
+      }
+    })()
+  )
 }
 
 /** The user closed the not-found dialog: the editor keeps what it had. */
