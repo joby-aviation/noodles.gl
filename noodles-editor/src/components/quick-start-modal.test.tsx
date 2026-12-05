@@ -2,10 +2,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import cities from '../noodles/components/tools/__fixtures__/csv-drop/cities-lat-lng.csv?raw'
 import sales from '../noodles/components/tools/__fixtures__/csv-drop/sales-no-coordinates.csv?raw'
+import { analytics } from '../utils/analytics'
 import {
   getPendingQuickStartAction,
   planQuickStartAction,
   QuickStartModal,
+  runPendingQuickStartAction,
+  setPendingQuickStartAction,
 } from './quick-start-modal'
 
 const navigate = vi.fn()
@@ -134,7 +137,7 @@ describe('QuickStartModal file drop', () => {
   })
 })
 
-// The editor runs this plan once the new project loads (noodles.tsx)
+// The editor runs this plan once the new project loads (doc-noodles.tsx)
 describe('planQuickStartAction', () => {
   const file = new File(['a,b\n1,2'], 'sales.csv', { type: 'text/csv' })
 
@@ -158,5 +161,51 @@ describe('planQuickStartAction', () => {
       chatMessage: 'Map earthquakes',
       event: 'quick_start_llm_action_handled',
     })
+  })
+})
+
+describe('runPendingQuickStartAction', () => {
+  const file = new File(['a,b\n1,2'], 'sales.csv', { type: 'text/csv' })
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('imports the file and pre-fills the assistant on the AI path', () => {
+    const track = vi.spyOn(analytics, 'track')
+    const importFile = vi.fn()
+    const openChat = vi.fn()
+    setPendingQuickStartAction({ type: 'file', file, mode: 'chat' })
+
+    runPendingQuickStartAction({ importFile, openChat })
+
+    expect(importFile).toHaveBeenCalledWith(file)
+    expect(openChat).toHaveBeenCalledWith(
+      'I imported "sales.csv" into this project. Help me make a map from it.'
+    )
+    expect(track).toHaveBeenCalledWith('chat_opened', { source: 'quick_start' })
+    expect(track).toHaveBeenCalledWith('quick_start_file_action_handled', { mode: 'chat' })
+    // The action runs once
+    expect(getPendingQuickStartAction()).toBeNull()
+  })
+
+  it('imports the file without opening the assistant on the map path', () => {
+    const track = vi.spyOn(analytics, 'track')
+    const importFile = vi.fn()
+    const openChat = vi.fn()
+    setPendingQuickStartAction({ type: 'file', file, mode: 'map' })
+
+    runPendingQuickStartAction({ importFile, openChat })
+
+    expect(importFile).toHaveBeenCalledWith(file)
+    expect(openChat).not.toHaveBeenCalled()
+    expect(track).not.toHaveBeenCalledWith('chat_opened', expect.anything())
+    expect(track).toHaveBeenCalledWith('quick_start_file_action_handled', { mode: 'map' })
+  })
+
+  it('does nothing when the quick start left no action', () => {
+    const importFile = vi.fn()
+    const openChat = vi.fn()
+    runPendingQuickStartAction({ importFile, openChat })
+    expect(importFile).not.toHaveBeenCalled()
+    expect(openChat).not.toHaveBeenCalled()
   })
 })

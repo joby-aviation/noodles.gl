@@ -17,6 +17,7 @@ import {
   isImportable,
 } from '../noodles/components/tools/import-pipelines'
 import { fileFromZip, ZipImportError } from '../noodles/components/tools/zip-import'
+import { trackChatOpened } from '../noodles/utils/editor-analytics'
 import { analytics } from '../utils/analytics'
 import { CURATED_EXAMPLES, ExamplesView } from './examples-view'
 import {
@@ -83,6 +84,25 @@ export function planQuickStartAction(action: PendingQuickStartAction): QuickStar
     }
   }
   return null
+}
+
+export interface QuickStartHandlers {
+  importFile: (file: File) => void
+  openChat: (message: string) => void
+}
+
+// Runs the action the quick start left for the project that just loaded (doc-noodles.tsx)
+export function runPendingQuickStartAction({ importFile, openChat }: QuickStartHandlers) {
+  const action = getPendingQuickStartAction()
+  const plan = action && planQuickStartAction(action)
+  if (!plan) return
+  if (plan.importFile) importFile(plan.importFile)
+  if (plan.chatMessage) {
+    openChat(plan.chatMessage)
+    trackChatOpened('quick_start')
+  }
+  if (plan.mode) analytics.track(plan.event, { mode: plan.mode })
+  else analytics.track(plan.event)
 }
 
 function formatDate(timestamp?: number): string | null {
