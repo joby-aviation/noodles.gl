@@ -74,12 +74,9 @@ function track<T>(run: Promise<T>): Promise<T> {
   return run
 }
 
-/**
- * Resolves once no open or move is under way, or after `timeoutMs`: an open that never
- * finishes shouldn't hold an import forever.
- */
-export async function projectSettled(timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
+// Wait until no open or move is under way, or until `deadline`: an open that never finishes
+// shouldn't hold an import forever.
+async function settleBy(deadline: number): Promise<void> {
   while (underWay.size > 0) {
     const left = deadline - Date.now()
     if (left <= 0) return
@@ -87,6 +84,33 @@ export async function projectSettled(timeoutMs = 10_000): Promise<void> {
       Promise.allSettled([...underWay]),
       new Promise(resolve => setTimeout(resolve, left)),
     ])
+  }
+}
+
+/** Resolves once no open or move is under way, or after `timeoutMs`. */
+export function projectSettled(timeoutMs = 10_000): Promise<void> {
+  return settleBy(Date.now() + timeoutMs)
+}
+
+// Imports writing into the project now: a move waits for them, since each has already read
+// where to write
+const inUse = new Set<Promise<void>>()
+
+/**
+ * Hold the project an import writes into, once no open or move is under way: a move that
+ * starts meanwhile waits until `release` is called, so the import's files go with it.
+ */
+export async function holdProject(timeoutMs = 10_000): Promise<() => void> {
+  const deadline = Date.now() + timeoutMs
+  await settleBy(deadline)
+  // A move may have started between the last check and this task: wait for it too
+  while (underWay.size > 0 && Date.now() < deadline) await settleBy(deadline)
+  let release!: () => void
+  const held = new Promise<void>(resolve => (release = resolve))
+  inUse.add(held)
+  return () => {
+    inUse.delete(held)
+    release()
   }
 }
 
@@ -304,40 +328,56 @@ export function savedAs(
   useProjectOpen.setState({ status: 'open', route: routePath('/projects', name) }, true)
 }
 
-// A name no project in this browser or in a remembered folder has: a remembered folder wins
-// when a route names both
-async function unusedName(root: FileSystemDirectoryHandle): Promise<string> {
-  const taken = new Set(await directoryHandleCache.getAllProjectNames().catch(() => []))
-  for await (const entry of root.values()) taken.add(entry.name)
-  for (let i = 1; ; i++) {
-    const name = i === 1 ? 'untitled' : `untitled-${i}`
-    if (!taken.has(name)) return name
+// A name no project in this browser or in a remembered folder has (a remembered folder wins
+// when a route names both), with its folder made. Tabs take turns, so two new projects never
+// share a folder.
+async function makeUnusedFolder(
+  root: FileSystemDirectoryHandle
+): Promise<{ name: string; directory: FileSystemDirectoryHandle }> {
+  const make = async () => {
+    const taken = new Set(await directoryHandleCache.getAllProjectNames().catch(() => []))
+    for await (const entry of root.values()) taken.add(entry.name)
+    for (let i = 1; ; i++) {
+      const name = i === 1 ? 'untitled' : `untitled-${i}`
+      if (!taken.has(name)) {
+        return { name, directory: await root.getDirectoryHandle(name, { create: true }) }
+      }
+    }
   }
+  const locks = (navigator as { locks?: LockManager }).locks
+  return locks ? locks.request('noodles-new-project-folder', make) : make()
 }
 
 /**
  * Move the new project from memory to this browser's storage: its document and the files
  * imported into it get a folder of their own there. Returns the project's name, or null when it
- * stays in memory, as when the browser has no OPFS or refuses it (private windows can). An
- * import that starts meanwhile waits for it (`projectSettled`).
+ * stays in memory, as when the browser has no OPFS or refuses it (private windows can), or
+ * when another open started meanwhile. It waits for imports holding the project, and an
+ * import that starts meanwhile waits for it (`holdProject`).
  */
 export function keepNewProjectInBrowser(json: NoodlesProjectJSON): Promise<string | null> {
   return track(
     (async () => {
       const fs = useFileSystemStore.getState()
       if (fs.activeStorageType !== 'memory' || fs.currentProjectName !== NEW_PROJECT) return null
+      // Any open that starts from here on wins over the move
+      const token = latest
       try {
+        // Imports already writing into memory finish first, so their files are copied too
+        await Promise.allSettled([...inUse])
         const root = await getOPFSRoot()
-        const name = await unusedName(root)
-        const directory = await root.getDirectoryHandle(name, { create: true })
+        const { name, directory } = await makeUnusedFolder(root)
         const copied = await copyMemoryDataToDirectory(NEW_PROJECT, directory)
         if (!copied.success) throw copied.error.originalError ?? new Error(copied.error.message)
         const saved = await save('opfs', name, { ...json, name } as NoodlesProjectJSON, new Map(), {
           skipGitCommit: true,
         })
         if (!saved.success) throw saved.error.originalError ?? new Error(saved.error.message)
-        // Another project opened meanwhile: the copy stays, listed with the others
-        if (useFileSystemStore.getState().currentProjectName !== NEW_PROJECT) return null
+        // Another project opened or started opening meanwhile: the copy stays, listed with the
+        // others, and the editor goes on to that project
+        if (!current(token) || useFileSystemStore.getState().currentProjectName !== NEW_PROJECT) {
+          return null
+        }
         savedAs(directory, name, 'opfs')
         memoryProjectStore.deleteProject(NEW_PROJECT)
         return name

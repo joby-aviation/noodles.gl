@@ -1,7 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { useCallback } from 'react'
 import { docStore } from '../../editor/doc-store'
-import { projectSettled } from '../../editor/project-open'
+import { holdProject } from '../../editor/project-open'
 import { getRenderSurfaceSize } from '../../render/render-surface-size'
 import { analytics } from '../../utils/analytics'
 import { debugUI } from '../../utils/debug'
@@ -86,11 +86,12 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
     ): Promise<FileImportResult> => {
       const fileType = extensionOf(file.name) || 'unknown'
       let analyticsTracked = false
+      // A project still opening, or a new one moving to browser storage, gets the file once
+      // it is done, and a move waits for this import, so the file lands where the editor's
+      // document reads it
+      const release = await holdProject()
 
       try {
-        // A project still opening, or a new one moving to browser storage, gets the file once
-        // it is done, so the file lands where the editor's document reads it
-        await projectSettled()
         const { currentProjectName, activeStorageType } = useFileSystemStore.getState()
         if (!currentProjectName) {
           analytics.track('file_import_failed', {
@@ -185,6 +186,8 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
           })
         }
         throw error
+      } finally {
+        release()
       }
     },
     [addPipeline, onImported]

@@ -4,13 +4,14 @@
 import type { EditorDoc } from '@noodles.gl/planner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileSystemStore } from '../noodles/filesystem-store'
-import { load, readAsset } from '../noodles/storage'
+import { copyMemoryDataToDirectory, load, readAsset } from '../noodles/storage'
 import { getOPFSRoot } from '../noodles/utils/filesystem'
 import { memoryProjectStore } from '../noodles/utils/memory-project-store'
 import type { NoodlesProjectJSON } from '../noodles/utils/serialization'
 import { docStore } from './doc-store'
 import {
   closeProject,
+  holdProject,
   keepNewProjectInBrowser,
   NEW_PROJECT,
   openFile,
@@ -20,10 +21,14 @@ import {
   useProjectOpen,
 } from './project-open'
 
-vi.mock('../noodles/storage', async importOriginal => ({
-  ...(await importOriginal<typeof import('../noodles/storage')>()),
-  load: vi.fn(),
-}))
+vi.mock('../noodles/storage', async importOriginal => {
+  const storage = await importOriginal<typeof import('../noodles/storage')>()
+  return {
+    ...storage,
+    load: vi.fn(),
+    copyMemoryDataToDirectory: vi.fn(storage.copyMemoryDataToDirectory),
+  }
+})
 
 type LoadResult = Awaited<ReturnType<typeof load>>
 
@@ -186,6 +191,57 @@ describe('a new project', () => {
     expect(useProjectOpen.getState()).toEqual({ status: 'open', route: `/projects/${name}` })
     // The next new project starts empty
     expect(memoryProjectStore.has(NEW_PROJECT)).toBe(false)
+  })
+
+  it('takes the files of an import already writing when it moves', async () => {
+    await openRoute('/projects', NEW_PROJECT)
+    const release = await holdProject()
+    vi.mocked(copyMemoryDataToDirectory).mockClear()
+    const moving = keepNewProjectInBrowser(docNamed('x') as unknown as NoodlesProjectJSON)
+    // The import read where to write before the move began, and writes a while after: the
+    // move copies nothing until it is done
+    vi.useRealTimers()
+    try {
+      await new Promise(resolve => setTimeout(resolve, 200))
+    } finally {
+      vi.useFakeTimers()
+    }
+    expect(copyMemoryDataToDirectory).not.toHaveBeenCalled()
+    memoryProjectStore.writeAsset(NEW_PROJECT, 'late.csv', 'a,b')
+    release()
+    const name = await moving
+    if (!name) throw new Error('expected the project to move')
+    made.push(name)
+    const file = await readAsset('opfs', name, 'late.csv')
+    expect(file.success && file.data).toBe('a,b')
+  })
+
+  it('gives way to a project that starts opening while it moves', async () => {
+    await openRoute('/projects', NEW_PROJECT)
+    const moving = keepNewProjectInBrowser(docNamed('x') as unknown as NoodlesProjectJSON)
+    const finish = deferLoad()
+    const opening = openRoute('/projects', 'flights')
+    const name = await moving
+    if (name) made.push(name)
+    // The browser copy is left where it is; the editor goes on to the other project
+    else made.push(...(await opfs()).names.filter(n => /^untitled(-\d+)?$/.test(n)))
+    expect(name).toBe(null)
+    finish(found('flights'))
+    await opening
+    expect(useProjectOpen.getState()).toEqual({ status: 'open', route: '/projects/flights' })
+    expect(useFileSystemStore.getState().currentProjectName).toBe('flights')
+  })
+
+  it('never gives two moves at once the same folder', async () => {
+    await openRoute('/projects', NEW_PROJECT)
+    const before = new Set((await opfs()).names)
+    const json = docNamed('x') as unknown as NoodlesProjectJSON
+    const moved = await Promise.all([keepNewProjectInBrowser(json), keepNewProjectInBrowser(json)])
+    const created = (await opfs()).names.filter(n => !before.has(n))
+    made.push(...created)
+    expect(created).toHaveLength(2)
+    // One of them is the project the editor shows now
+    expect(moved.filter(Boolean)).toHaveLength(1)
   })
 
   it('stays where it is when it is not the new project in memory', async () => {
