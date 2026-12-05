@@ -1,0 +1,241 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  z-index: var(--z-index-backdrop);
+}
+
+.content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background-color: #1a1a1a;
+  color: var(--color-text-primary, #e0e0e0);
+  border: 1px solid #333;
+  border-radius: 12px;
+  width: min(480px, 92vw);
+  max-height: 85vh;
+  overflow-y: auto;
+  z-index: var(--z-index-modal);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 1.5rem 0.75rem;
+  border-bottom: 1px solid #333;
+}
+
+.title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.closeButton {
+  background: transparent;
+  border: none;
+  color: #aaa;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+}
+
+.closeButton:hover {
+  color: #e0e0e0;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.label {
+  font-weight: 500;
+  color: #e0e0e0;
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.field .label {
+  margin-bottom: 0;
+}
+
+.optional {
+  font-weight: 400;
+  color: #888;
+  margin-left: 4px;
+}
+
+.textarea,
+.input {
+  background: #111;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #e0e0e0;
+  font: inherit;
+  padding: 8px 10px;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.textarea:focus,
+.input:focus {
+  outline: none;
+  border-color: #4a9eff;
+}
+
+.input[aria-invalid="true"] {
+  border-color: #e5534b;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #ccc;
+  cursor: pointer;
+}
+
+.choice input[type="radio"] {
+  /* The app's base styles reset inputs to appearance: none */
+  appearance: auto;
+  width: 14px;
+  height: 14px;
+  accent-color: #4a9eff;
+  margin: 0;
+}
+
+.notice {
+  margin: 0;
+  color: #999;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.link {
+  color: #a5b4fc;
+  text-decoration: underline;
+}
+
+.error {
+  margin: 0;
+  color: #f0a8a3;
+  font-size: 12px;
+}
+
+.thanks {
+  margin: 0;
+  color: #ccc;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.secondaryButton,
+.primaryButton {
+  padding: 7px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.secondaryButton {
+  background: transparent;
+  color: #aaa;
+  border: 1px solid #444;
+}
+
+.secondaryButton:hover {
+  color: #e0e0e0;
+}
+
+.primaryButton {
+  background: #4f46e5;
+  color: white;
+  border: none;
+}
+
+.primaryButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The one-line "Stuck?" link */
+.nudge {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background-color: var(--color-bg-base, #1a1a1a);
+  border: 1px solid var(--color-border, rgba(255, 255, 255, 0.1));
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  padding: 4px 6px 4px 14px;
+  z-index: var(--z-index-banner);
+  font-size: 12px;
+}
+
+.nudgeLink {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: #a5b4fc;
+  cursor: pointer;
+  font: inherit;
+}
+
+.nudgeLink:hover {
+  text-decoration: underline;
+}
+
+.nudgeClose {
+  background: transparent;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 999px;
+  display: flex;
+}
+
+.nudgeClose:hover {
+  color: #e0e0e0;
+  background: rgba(255, 255, 255, 0.06);
+}

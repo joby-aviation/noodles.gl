@@ -56,6 +56,21 @@
   justify-content: flex-end;
 }
 
+.feedbackLink {
+  margin-right: auto;
+  padding: 5px 0;
+  background: none;
+  border: none;
+  color: var(--color-text-secondary, #999);
+  cursor: pointer;
+  font-size: 11px;
+  text-decoration: underline;
+}
+
+.feedbackLink:hover {
+  color: var(--color-text-primary, white);
+}
+
 .declineButton {
   padding: 5px 10px;
   background-color: transparent;

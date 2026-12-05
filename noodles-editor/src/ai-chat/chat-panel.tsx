@@ -10,6 +10,7 @@ import type { CustomEndpointConfig, ProviderPreference } from '../noodles/keys-s
 import { useKeysStore } from '../noodles/keys-store'
 import { useOpenRouterConnect } from '../noodles/use-openrouter-connect'
 import { analytics } from '../utils/analytics'
+import { nudgeFeedback } from '../utils/feedback'
 import { debugAiChat } from '../utils/debug'
 import { AcpSession, type ModelChoice } from './agent/acp/session'
 import { getAgentModelStore, useAgentModelStore } from './agent/model-store'
@@ -738,6 +739,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
         hasPendingRequest: pendingRequest !== null,
       })
       handleClose()
+      nudgeFeedback('ai_setup_closed')
     }
     return (
       <div className={styles.chatPanel}>

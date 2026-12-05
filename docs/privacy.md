@@ -6,7 +6,8 @@ Noodles.gl uses limited, privacy-preserving analytics through Posthog to underst
 
 - **Aggregate event data:** Page views, feature usage, and interaction patterns
 - **Error reports:** Error reports are sent by default to help us identify and fix bugs. These contain only technical information (error messages and stack traces), not personal data or project content. You can disable this in the Settings dialog.
-- **No personally identifiable information (PII):** We never collect names, email addresses, IP addresses, or any personal data
+- **No personally identifiable information (PII):** We never collect names, email addresses, IP addresses, or any personal data, except an email you choose to give in the feedback form
+- **Feedback you send:** "Send feedback" in the Noodles menu sends your answers only when you press Send. If you declined analytics, it sends only what you typed, with no page, device, location or usage data
 - **No project data:** Your projects, node content, code, SQL queries, and visualizations are never collected or transmitted
 
 ## How We Use Data

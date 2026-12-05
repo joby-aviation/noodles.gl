@@ -8,7 +8,8 @@ We use Posthog to collect anonymized, aggregate analytics on site usage to help 
 
 - **Data collected:** Aggregate event data (e.g., page views, feature usage), no personally identifiable information (PII).
 - **Error reports:** Error reports are sent by default to help us identify and fix bugs. Error reports contain only technical information (error messages and stack traces) and do not include any personal data or project content. You can disable error reporting in the Settings dialog.
-- **What we don't collect:** We never collect your project data, node content, code, SQL queries, or any personal information.
+- **What we don't collect:** We never collect your project data, node content, code, SQL queries, or any personal information, except what you choose to type into the feedback form.
+- **Feedback you send:** "Send feedback" (in the Noodles menu) asks what you were trying to do, how you found Noodles, and, if an AI assistant sent you, what you asked it. An email address is optional and is used only to reply to you. Answers are sent to Posthog only when you press Send. If you accepted analytics, or haven't decided yet, your answers are linked to that visit's analytics. If you declined analytics, the form sends only what you typed, under a new anonymous id, with no page, device, location or usage data.
 
 ## Data Usage and Sharing
 
@@ -25,6 +26,7 @@ We use Posthog to collect anonymized, aggregate analytics on site usage to help 
 - You can accept or decline analytics tracking when you first visit the application.
 - You can change your consent preference at any time in the Settings dialog.
 - Declining analytics does not affect any functionality of Noodles.gl.
+- Sending feedback is always your choice. Leaving a field blank sends nothing for it.
 
 ## Contact
 
@@ -36,4 +38,4 @@ This policy applies only to the hosted version of Noodles.gl at [https://noodles
 
 ---
 
-**Last Updated:** November 17, 2025
+**Last Updated:** December 5, 2026
