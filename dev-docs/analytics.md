@@ -23,7 +23,10 @@ Add to `.env.local` (see `.env.local.example`):
 VITE_POSTHOG_API_KEY=phc_your_key_here
 VITE_POSTHOG_HOST=https://us.i.posthog.com  # Optional
 VITE_GA_MEASUREMENT_ID=G-XXXXXXXXXX
+VITE_POSTHOG_FEEDBACK_SURVEY_ID=0190...     # Optional: the "Send feedback" survey
 ```
+
+Without `VITE_POSTHOG_FEEDBACK_SURVEY_ID` (or the PostHog key), the app shows no "Send feedback" item, banner link or "Stuck?" link. The deploy workflows read it from the repository variable of the same name.
 
 ### Getting Analytics Keys
 
@@ -48,6 +51,8 @@ VITE_GA_MEASUREMENT_ID=G-XXXXXXXXXX
 | `src/utils/analytics.ts` | Analytics manager singleton with consent management |
 | `src/components/analytics-consent-banner.tsx` | First-visit consent banner |
 | `src/components/settings-dialog.tsx` | Settings UI with analytics toggle |
+| `src/utils/feedback.ts` | Feedback survey: sending, consent handling, the "Stuck?" nudge store |
+| `src/components/feedback-dialog.tsx` | The "Send feedback" form and the "Stuck?" link |
 | `src/index.tsx` | Analytics initialization |
 | `src/reportWebVitals.ts` | Web Vitals performance tracking |
 
@@ -196,6 +201,24 @@ When a CSV or JSON table is imported, the editor looks for coordinate columns so
 | `next_step_clicked` | `step` (as above) | next-step-bar.tsx |
 
 The website's "Use with your AI agent" section sends `agent_prompt_copied` too, with `agent` and `location: 'landing'`, through the site's own PostHog and GA tags (`website/src/components/AgentQuickStart`). Before October 2026 both sent `claude_code_prompt_copied`. The prompt text itself is never sent.
+
+### Feedback
+
+"Send feedback" is a PostHog survey in API mode: the form is ours (`feedback-dialog.tsx`) and sends PostHog's survey events, so responses show in the survey's results and, for visitors with analytics on, link to the session. It opens from the Noodles menu, a "Have feedback?" link in the consent banner (which is not a consent choice; the banner stays), and a one-line "Stuck? Tell us what you were trying to do" link shown after a failed import or after the assistant's setup panel is closed, at most once per browser session (and not at all once the form has been opened).
+
+| Event | Properties | Location |
+|-------|-----------|----------|
+| `survey sent` | `$survey_id, $survey_submission_id, $survey_completed, $survey_response, $survey_response_1..3, feedbackSource` | feedback.ts (sendFeedback) |
+| `survey shown` | `$survey_id, feedbackSource` | feedback.ts, when the form opens |
+| `survey dismissed` | `$survey_id, feedbackSource` | feedback.ts, when the form closes unsent |
+| `feedback_nudge_shown` | `reason` | feedback.ts (nudgeFeedback) |
+
+- Responses go by question index, so the survey in PostHog must list its questions in this order: `$survey_response` "What were you trying to do?" (open text), `$survey_response_1` "How did you find Noodles?" (single choice, spelled as in `FOUND_VIA_CHOICES`), `$survey_response_2` "What did you ask it?" (open text, sent only with the "ChatGPT / AI assistant" choice), `$survey_response_3` "Email (optional)" (open text). Blank answers are left out.
+- `feedbackSource`, and `reason`: `menu`, `consent_banner`, `import_failed` (a canvas drop, the Import Data dialog or the Quick Start dialog could not import a file) or `ai_setup_closed` (Close on the assistant's setup panel)
+- These are the only events that carry typed text. None go through `analytics.track`, which strips `email` and would send GA an event name it rejects.
+- `survey sent` goes to PostHog's capture endpoint (`/i/v0/e/`) by `fetch`, and the form shows thanks only once PostHog accepts it; `posthog.capture` queues events and can't say whether one arrived. With analytics on (or undecided) it carries the visit's `distinct_id`, `$session_id` and `$current_url`, so the response links to the session.
+- **Analytics declined:** nothing is sent until Send, and the form says so. `survey sent` then goes under a new random `distinct_id`, with only the answers, `$process_person_profile: false` and `$geoip_disable: true`: no session, page, device or `feedbackSource`. `survey shown`, `survey dismissed` and `feedback_nudge_shown` are not sent.
+- A failed or blocked send shows "Couldn't send" with a link to GitHub issues, and the answers stay in the form to try again. A send that finishes after the form was closed is ignored.
 
 ### AI Assistant
 

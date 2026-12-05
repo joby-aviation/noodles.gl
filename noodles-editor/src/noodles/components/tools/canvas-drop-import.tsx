@@ -1,6 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { analytics } from '../../../utils/analytics'
+import { nudgeFeedback } from '../../../utils/feedback'
 import { useFileSystemStore } from '../../filesystem-store'
 import { type FileImportResult, useFileImport } from '../../hooks/use-file-import'
 import s from './canvas-drop-import.module.css'
@@ -38,10 +39,10 @@ export function CanvasDropImport({ pendingFile, onPendingFileHandled }: CanvasDr
   const { screenToFlowPosition } = useReactFlow()
   const [state, setState] = useState<'idle' | 'active' | 'importing'>('idle')
   const [notice, setNotice] = useState<Notice | null>(null)
-  const setError = useCallback(
-    (text: string | null) => setNotice(text ? { tone: 'error', text } : null),
-    []
-  )
+  const setError = useCallback((text: string | null) => {
+    setNotice(text ? { tone: 'error', text } : null)
+    if (text) nudgeFeedback('import_failed')
+  }, [])
   const currentProjectName = useFileSystemStore(state => state.currentProjectName)
 
   // dragenter/dragleave fire per element as the cursor moves over children, so

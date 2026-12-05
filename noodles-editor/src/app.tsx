@@ -1,6 +1,7 @@
 import { Component, type ReactNode, Suspense, useEffect, useRef } from 'react'
 import { Redirect, Route, Router, Switch, useLocation, useRoute, useSearchParams } from 'wouter'
 import { AnalyticsConsentBanner } from './components/analytics-consent-banner'
+import { FeedbackDialog, FeedbackNudge } from './components/feedback-dialog'
 import { OpenRouterCallback } from './components/openrouter-callback'
 import { type ModalView, QuickStartModal } from './components/quick-start-modal'
 import { StaleChunkPrompt } from './components/stale-chunk-prompt'
@@ -119,6 +120,8 @@ function App() {
       </Switch>
       <AnalyticsErrorBoundary>
         <AnalyticsConsentBanner />
+        <FeedbackDialog />
+        <FeedbackNudge />
       </AnalyticsErrorBoundary>
       <StaleChunkPrompt />
     </Router>

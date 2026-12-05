@@ -18,6 +18,7 @@ import {
 } from '../noodles/components/tools/import-pipelines'
 import { fileFromZip, ZipImportError } from '../noodles/components/tools/zip-import'
 import { analytics } from '../utils/analytics'
+import { nudgeFeedback } from '../utils/feedback'
 import { CURATED_EXAMPLES, ExamplesView } from './examples-view'
 import {
   ProjectActionsMenu,
@@ -113,6 +114,9 @@ export function QuickStartModal({
   const [detection, setDetection] = useState<CoordinateDetection | null>()
   const [llmQuestion, setLlmQuestion] = useState('')
   const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (error) nudgeFeedback('import_failed')
+  }, [error])
   // A problem from a recent project's actions menu
   const [projectError, setProjectError] = useState<string | null>(null)
 

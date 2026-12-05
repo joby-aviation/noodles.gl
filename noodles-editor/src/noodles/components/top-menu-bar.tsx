@@ -16,6 +16,7 @@ import type { RenderSource } from '../../render/render-analytics'
 import { exportsTransparentVideo } from '../../render/video-export'
 import { analytics } from '../../utils/analytics'
 import { debugUI } from '../../utils/debug'
+import { feedbackAvailable, useFeedbackStore } from '../../utils/feedback'
 import { directoryHandleCache } from '../utils/directory-handle-cache'
 import {
   trackChatClosed,
@@ -99,6 +100,7 @@ export function TopMenuBar({
   reactFlowRef,
 }: TopMenuBarProps) {
   const settingsDialogOpen = useUIStore(state => state.settingsDialogOpen)
+  const openFeedback = useFeedbackStore(state => state.openFeedback)
   const setSettingsDialogOpen = useUIStore(state => state.setSettingsDialogOpen)
 
   const mapMode = useUIStore(state => state.mapMode)
@@ -562,6 +564,14 @@ export function TopMenuBar({
                 >
                   Settings
                 </DropdownMenu.Item>
+                {feedbackAvailable() && (
+                  <DropdownMenu.Item
+                    className={s.dropdownItem}
+                    onSelect={() => openFeedback('menu')}
+                  >
+                    Send feedback
+                  </DropdownMenu.Item>
+                )}
 
                 <DropdownMenu.Separator className={s.dropdownSeparator} />
 

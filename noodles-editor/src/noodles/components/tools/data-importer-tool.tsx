@@ -1,8 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { Cross2Icon } from '@radix-ui/react-icons'
 import { useReactFlow } from '@xyflow/react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { analytics } from '../../../utils/analytics'
+import { nudgeFeedback } from '../../../utils/feedback'
 import { useFileImport } from '../../hooks/use-file-import'
 import s from './data-importer-tool.module.css'
 import { extensionOf, FILE_INPUT_ACCEPT, isImportable } from './import-pipelines'
@@ -41,6 +42,10 @@ export function DataImporterTool({ open, onOpenChange, reactFlowRef }: DataImpor
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Shown once the dialog closes, since the dialog covers it
+  useEffect(() => {
+    if (error) nudgeFeedback('import_failed')
+  }, [error])
   const [isImporting, setIsImporting] = useState(false)
   const [urlInput, setUrlInput] = useState('')
 
