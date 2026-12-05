@@ -30,6 +30,8 @@ export const IMPORTABLE_EXTENSIONS = [
   'parquet',
   'geoparquet',
   'pmtiles',
+  // A zipped shapefile, or one of the files above: opened in the browser (zip-import.ts)
+  'zip',
 ]
 
 // A shapefile is several files: GDAL reads its index, attributes, projection and encoding

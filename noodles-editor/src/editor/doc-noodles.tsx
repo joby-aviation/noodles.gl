@@ -14,7 +14,11 @@ import { LayerStack } from '../noodles/components/layer-stack'
 import { NodeTreeSidebar } from '../noodles/components/node-tree-sidebar'
 import { SidebarTabs } from '../noodles/components/sidebar-tabs'
 import { CanvasDropImport } from '../noodles/components/tools/canvas-drop-import'
-import { useActiveStorageType, useFileSystemStore } from '../noodles/filesystem-store'
+import {
+  useActiveStorageType,
+  useCurrentProjectName,
+  useFileSystemStore,
+} from '../noodles/filesystem-store'
 import newProjectJSON from '../noodles/new.json'
 import { readAssetBinary } from '../noodles/storage'
 import { createProjectFromSQL, takeCreateFromSQLRequest } from '../noodles/utils/create-from-sql'
@@ -49,7 +53,14 @@ import { historyShortcut } from './edit-menu'
 import { hasUnwrittenEdit } from './expression-input'
 import { LoadWarningsDialog } from './load-warnings-dialog'
 import { useProjectFiles } from './project-files'
-import { closeProject, openFile, openRoute, routePath } from './project-open'
+import {
+  closeProject,
+  NEW_PROJECT,
+  openFile,
+  openRoute,
+  routePath,
+  useProjectOpen,
+} from './project-open'
 import { DOC_DECK, renderSettingsOf } from './render-settings'
 
 const ChatPanel = lazy(() => import('../ai-chat/chat-panel').then(m => ({ default: m.ChatPanel })))
@@ -93,6 +104,10 @@ export function useDocNoodles(): Visualization {
   const projectName = params.projectId ?? null
   const routePrefix = location.startsWith('/projects/') ? '/projects' : '/examples'
   const storageType = useActiveStorageType()
+  // The project storage reads and writes: the route's once its open has finished
+  const boundProject = useCurrentProjectName()
+  const openedRoute = useProjectOpen(s => (s.status === 'open' ? s.route : null))
+  const routeOpen = openedRoute === routePath(routePrefix, projectName)
   const { setError } = useFileSystemStore()
   const doc = useEditor(s => s.doc)
   const dirty = useEditor(s => s.dirty)
@@ -165,6 +180,7 @@ export function useDocNoodles(): Visualization {
       storageType,
       new Map()
     )
+    analytics.track('project_downloaded', { storageType, source: 'menu' })
   }, [projectName, storageType])
 
   const onNewProject = useCallback(async () => {
@@ -220,8 +236,10 @@ export function useDocNoodles(): Visualization {
   const loadId = useEditor(s => s.loadId)
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null)
   const [chatInitialMessage, setChatInitialMessage] = useState<string>()
+  // Taken once the route's project has opened: the store still holds the previous document
+  // and project until then, so a file imported earlier would go to the wrong one
   useEffect(() => {
-    if (loadId === 0) return
+    if (loadId === 0 || !routeOpen) return
     const action = getPendingQuickStartAction()
     if (!action) return
     if (action.type === 'llm' && action.question) {
@@ -242,7 +260,16 @@ export function useDocNoodles(): Visualization {
       trackChatOpened('quick_start')
       analytics.track('quick_start_file_action_handled', { mode: 'chat' })
     }
-  }, [loadId])
+  }, [loadId, routeOpen])
+
+  // A new project moves to this browser's storage once it has something in it, so a reload
+  // or a closed tab doesn't lose it
+  const keepInBrowser = files.keepInBrowser
+  useEffect(() => {
+    if (routePrefix !== '/projects' || projectName !== NEW_PROJECT || !routeOpen) return
+    if (storageType !== 'memory' || boundProject !== NEW_PROJECT || !dirty) return
+    void keepInBrowser()
+  }, [routePrefix, projectName, routeOpen, storageType, boundProject, dirty, keepInBrowser])
 
   // Leaving with unsaved changes asks first, and the title marks them with `*`. Examples are
   // read-only demos; a project only in memory is unsaved until it has a folder.
@@ -281,6 +308,9 @@ export function useDocNoodles(): Visualization {
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision restarts the delay
   useEffect(() => {
     const isExamplesRoute = routePrefix === '/examples'
+    // Only the project the route opened: before then storage still points at the last one, or
+    // at no folder at all, and a save would ask for a folder with no click to show it
+    if (!routeOpen || boundProject !== projectName) return
     if (
       !shouldAutosave({
         settings: gitSettings,
@@ -292,7 +322,17 @@ export function useDocNoodles(): Visualization {
       return
     const timeoutId = setTimeout(() => void onSaveProject(), gitSettings.autoCommitDelay)
     return () => clearTimeout(timeoutId)
-  }, [gitSettings, storageType, dirty, routePrefix, onSaveProject, revision])
+  }, [
+    gitSettings,
+    storageType,
+    dirty,
+    routePrefix,
+    onSaveProject,
+    revision,
+    routeOpen,
+    boundProject,
+    projectName,
+  ])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey
@@ -422,6 +462,7 @@ export function useDocNoodles(): Visualization {
     copyControlsRef,
     reactFlowRef: reactFlowRef as React.RefObject<HTMLDivElement>,
     hasUnsavedChanges: dirty,
+    savedInBrowser: storageType === 'opfs',
     renderSettings,
     setRenderSettings,
     settle: settleEngine,

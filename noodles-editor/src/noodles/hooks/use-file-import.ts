@@ -1,6 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { useCallback } from 'react'
 import { docStore } from '../../editor/doc-store'
+import { projectSettled } from '../../editor/project-open'
 import { getRenderSurfaceSize } from '../../render/render-surface-size'
 import { analytics } from '../../utils/analytics'
 import { debugUI } from '../../utils/debug'
@@ -18,6 +19,7 @@ import {
   isBinaryFormat,
   sidecarsOf,
 } from '../components/tools/import-pipelines'
+import { fileFromZip, ZipImportError } from '../components/tools/zip-import'
 import { useFileSystemStore } from '../filesystem-store'
 import { writeAsset } from '../storage'
 import { projectScheme } from '../utils/filesystem'
@@ -77,27 +79,53 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
 
   const importFile = useCallback(
     async (
-      file: File,
+      picked: File,
       basePosition: { x: number; y: number },
       source: string,
       // The other files picked or dropped with it: a shapefile's .shx, .dbf, .prj, .cpg
       siblings: File[] = []
     ): Promise<FileImportResult> => {
-      const fileType = extensionOf(file.name) || 'unknown'
+      const fileType = extensionOf(picked.name) || 'unknown'
+      // A zip is imported as what it holds: a shapefile as GeoJSON, or its one data file
+      let file = picked
       let analyticsTracked = false
+      // What the import was trying to read, for failures: the zip itself until it is opened
+      const attemptedFormat = () =>
+        file === picked && fileType === 'zip' ? 'zip' : detectFormat(file.name)
 
       try {
+        // A project still opening, or a new one moving to browser storage, gets the file once
+        // it is done, so the file lands where the editor's document reads it
+        await projectSettled()
         const { currentProjectName, activeStorageType } = useFileSystemStore.getState()
         if (!currentProjectName) {
           analytics.track('file_import_failed', {
             fileType,
-            attemptedFormat: detectFormat(file.name),
+            attemptedFormat: attemptedFormat(),
             reason: 'no_project',
             source,
-            fileSize: file.size,
+            fileSize: picked.size,
           })
           analyticsTracked = true
-          throw new Error('No project loaded. Please save or load a project first.')
+          throw new Error('The project is still opening. Try the import again in a moment.')
+        }
+
+        if (fileType === 'zip') {
+          try {
+            file = await fileFromZip(picked)
+          } catch (error) {
+            if (!(error instanceof ZipImportError)) throw error
+            analytics.track('file_import_failed', {
+              fileType,
+              attemptedFormat: 'zip',
+              reason: error.reason,
+              source,
+              fileSize: picked.size,
+            })
+            analyticsTracked = true
+            throw error
+          }
+          debugUI('Unzipped %s to %s', picked.name, file.name)
         }
 
         // Binary formats have to round-trip as a Blob; reading them as text corrupts them
@@ -111,7 +139,7 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
               attemptedFormat: probableFormat,
               reason: 'missing_sidecar',
               source,
-              fileSize: file.size,
+              fileSize: picked.size,
             })
             analyticsTracked = true
             throw new Error(
@@ -137,7 +165,7 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
             attemptedFormat: probableFormat,
             reason: 'write_failed',
             source,
-            fileSize: file.size,
+            fileSize: picked.size,
           })
           analyticsTracked = true
           throw new Error(result.error?.message || `Failed to write file: ${file.name}`)
@@ -152,7 +180,7 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
           fileType,
           fileFormat: format,
           source,
-          fileSize: file.size,
+          fileSize: picked.size,
         })
         analytics.track('data_imported', { source, format })
         // Tabular files only: GeoJSON always has geometry, so detection says nothing there
@@ -174,10 +202,10 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
         if (!analyticsTracked) {
           analytics.track('file_import_failed', {
             fileType,
-            attemptedFormat: detectFormat(file.name),
+            attemptedFormat: attemptedFormat(),
             reason: 'unknown',
             source,
-            fileSize: file.size,
+            fileSize: picked.size,
           })
         }
         throw error

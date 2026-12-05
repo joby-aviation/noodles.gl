@@ -869,21 +869,32 @@ export const captureScreenshot = async (
   { quality = 1, source = 'menu' }: { quality?: number; source?: RenderSource } = {}
 ) => {
   // Without a save dialog the screenshot downloads as a PNG
-  const imageHandle = checkFileSystemSupport().fileSystemAccess
-    ? await window.showSaveFilePicker({
-        suggestedName,
-        types: [
-          {
-            description: 'PNG',
-            accept: { 'image/png': ['.png'] },
-          },
-          {
-            description: 'JPEG',
-            accept: { 'image/jpeg': ['.jpeg'] },
-          },
-        ],
-      })
+  const hasPicker = checkFileSystemSupport().fileSystemAccess
+  const imageHandle = hasPicker
+    ? await window
+        .showSaveFilePicker({
+          suggestedName,
+          types: [
+            {
+              description: 'PNG',
+              accept: { 'image/png': ['.png'] },
+            },
+            {
+              description: 'JPEG',
+              accept: { 'image/jpeg': ['.jpeg'] },
+            },
+          ],
+        })
+        .catch(error => {
+          // Closing the dialog cancels the screenshot; anything else is an error
+          if ((error as { name?: string })?.name === 'AbortError') return null
+          throw error
+        })
     : null
+  if (hasPicker && !imageHandle) {
+    debugRender('Screenshot cancelled')
+    return
+  }
 
   const type = imageHandle ? (await imageHandle.getFile()).type : 'image/png'
 

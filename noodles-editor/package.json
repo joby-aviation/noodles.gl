@@ -58,6 +58,7 @@
     "posthog-js": "^1.363.6",
     "primeicons": "^7.0.0",
     "primereact": "^10.9.7",
+    "proj4": "^2.23.0",
     "rbush": "^4.0.1",
     "react": "^19.2.4",
     "react-color": "^2.19.3",

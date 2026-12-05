@@ -769,7 +769,7 @@ export function FileUrlFieldComponent({
     const { currentProjectName, activeStorageType } = useFileSystemStore.getState()
 
     if (!currentProjectName) {
-      throw new Error('No project loaded. Please save or load a project first.')
+      throw new Error('The project is still opening. Try again in a moment.')
     }
 
     const pickerOpts: OpenFilePickerOptions = field.accept
@@ -1002,7 +1002,7 @@ export function MapStyleFieldComponent({
   const doUpload = async () => {
     const { currentProjectName, activeStorageType } = useFileSystemStore.getState()
     if (!currentProjectName) {
-      throw new Error('No project loaded. Please save or load a project first.')
+      throw new Error('The project is still opening. Try again in a moment.')
     }
 
     const pickerOpts: OpenFilePickerOptions = field.accept

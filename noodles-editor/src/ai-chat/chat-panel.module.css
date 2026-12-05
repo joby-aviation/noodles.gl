@@ -198,6 +198,46 @@
   max-width: 260px;
 }
 
+.downloadStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.downloadStatus .downloadNote {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.downloadTitle {
+  margin: 0;
+  font-size: 14px;
+  color: #ddd;
+}
+
+.downloadFigures {
+  margin: 0;
+  font-size: 12px;
+  color: #bbb;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloadHide {
+  margin-top: 4px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: #ccc;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
+.downloadHide:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
 .connectActions {
   display: flex;
   gap: 8px;

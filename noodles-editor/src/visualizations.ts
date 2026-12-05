@@ -58,6 +58,8 @@ export type Visualization = {
   showChatPanel?: boolean
   onChangeShowChatPanel?: (show: boolean) => void
   hasUnsavedChanges?: boolean
+  // The project is kept in this browser's storage, not in a folder the user picked
+  savedInBrowser?: boolean
   // Render settings for video export
   renderSettings?: RenderSettings
   setRenderSettings?: (settings: RenderSettings) => void

@@ -2,13 +2,24 @@ import { renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { docStore, EMPTY_DOC } from '../../../editor/doc-store'
 import {
+  closeProject,
+  keepNewProjectInBrowser,
+  NEW_PROJECT,
+  openRoute,
+} from '../../../editor/project-open'
+import {
   getRenderSurfaceSize,
   resetRenderSurfaceSize,
   setRenderSurfaceSize,
 } from '../../../render/render-surface-size'
+import { analytics } from '../../../utils/analytics'
+import parksZipUrl from '../../components/tools/__fixtures__/zip-import/parks-svy21.zip?url'
 import { hasCoordinates, viewStateForBounds } from '../../components/tools/detect-coordinates'
 import { useFileSystemStore } from '../../filesystem-store'
-import { readAssetBinary } from '../../storage'
+import { readAsset, readAssetBinary } from '../../storage'
+import { getOPFSRoot } from '../../utils/filesystem'
+import { memoryProjectStore } from '../../utils/memory-project-store'
+import type { NoodlesProjectJSON } from '../../utils/serialization'
 import { useFileImport } from '../use-file-import'
 
 const flow = vi.hoisted(() => ({
@@ -114,5 +125,95 @@ describe('useFileImport', () => {
       ).rejects.toThrow('roads.shp needs the .shx beside it')
       expect(docStore().get().doc.nodes).toEqual([])
     })
+  })
+
+  describe('a zip', () => {
+    const hook = () =>
+      renderHook(() => useFileImport({ getBasePosition: () => ({ x: 0, y: 0 }) })).result
+
+    it('imports a zipped shapefile as GeoJSON in lng/lat, framed on the map', async () => {
+      const bytes = await (await fetch(parksZipUrl)).arrayBuffer()
+      const zip = new File([bytes], 'parks.zip', { type: 'application/zip' })
+      const imported = await hook().current.importFile(zip, { x: 0, y: 0 }, 'test')
+
+      expect(imported.format).toBe('geojson')
+      expect(imported.detection?.kind).toBe('geojson')
+      const written = await readAsset('memory', 'import-test', 'parks-svy21.geojson')
+      expect(written.success && JSON.parse(written.data).features).toHaveLength(3)
+      const { nodes } = docStore().get().doc
+      expect(nodes.find(n => n.op === 'geojson')?.params.url).toBe('@/parks-svy21.geojson')
+      // The deck is framed on Singapore, not on the SVY21 grid's metres
+      const deck = nodes.find(n => n.op === 'deck')
+      expect(deck?.params.longitude).toBeCloseTo(103.876, 2)
+      expect(deck?.params.latitude).toBeCloseTo(1.3075, 2)
+      expect(analytics.track).toHaveBeenCalledWith(
+        'file_imported',
+        expect.objectContaining({ fileType: 'zip', fileFormat: 'geojson', fileSize: zip.size })
+      )
+    })
+
+    it('says what a zip holds when nothing in it imports, and tracks why', async () => {
+      const JSZip = (await import('jszip')).default
+      const archive = new JSZip()
+      archive.file('notes.txt', 'hello')
+      const zip = new File([await archive.generateAsync({ type: 'arraybuffer' })], 'notes.zip')
+
+      await expect(hook().current.importFile(zip, { x: 0, y: 0 }, 'test')).rejects.toThrow(
+        'notes.zip holds nothing Noodles can read (found notes.txt)'
+      )
+      expect(docStore().get().doc.nodes).toEqual([])
+      expect(analytics.track).toHaveBeenCalledWith('file_import_failed', {
+        fileType: 'zip',
+        attemptedFormat: 'zip',
+        reason: 'zip_no_supported_file',
+        source: 'test',
+        fileSize: zip.size,
+      })
+      expect(analytics.track).toHaveBeenCalledTimes(1)
+    })
+  })
+})
+
+describe('importing into a new project nobody has saved', () => {
+  const geojson = (name: string) =>
+    new File([JSON.stringify({ type: 'FeatureCollection', features: [] })], name)
+  const hook = () =>
+    renderHook(() => useFileImport({ getBasePosition: () => ({ x: 0, y: 0 }) })).result
+  let kept: string | null = null
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // A tab that has opened nothing yet: no project is bound to storage
+    useFileSystemStore.getState().reset()
+    memoryProjectStore.deleteProject(NEW_PROJECT)
+  })
+  afterEach(async () => {
+    closeProject()
+    if (kept) await (await getOPFSRoot()).removeEntry(kept, { recursive: true })
+    kept = null
+  })
+
+  it('imports a file dropped while the project is still opening, and another while it moves to this browser', async () => {
+    const opening = openRoute('/projects', NEW_PROJECT)
+    const first = await hook().current.importFile(geojson('one.geojson'), { x: 0, y: 0 }, 'test')
+    await opening
+    expect(first.format).toBe('geojson')
+
+    // What the editor does once the project has something in it, with a second drop meanwhile
+    const moving = keepNewProjectInBrowser(docStore().get().doc as unknown as NoodlesProjectJSON)
+    const second = hook().current.importFile(geojson('two.geojson'), { x: 0, y: 0 }, 'test')
+    kept = await moving
+    await second
+    if (!kept) throw new Error('expected the project to move to this browser')
+
+    for (const name of ['one.geojson', 'two.geojson']) {
+      const read = await readAsset('opfs', kept, name)
+      expect(read.success, name).toBe(true)
+    }
+    const urls = docStore()
+      .get()
+      .doc.nodes.filter(n => n.op === 'geojson')
+      .map(n => n.params.url)
+    expect(urls).toEqual(['@/one.geojson', '@/two.geojson'])
   })
 })

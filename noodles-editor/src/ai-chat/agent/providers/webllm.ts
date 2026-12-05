@@ -45,6 +45,7 @@ import {
   serializeMessage,
   trimTranscript,
 } from './json-tools'
+import { cachedDownload, WebLLMDownloadReport, WebLLMLoadTracker } from './webllm-download'
 
 export interface WebLLMModel {
   id: string
@@ -234,21 +235,33 @@ export async function createWebLLMProvider(options: {
   const contextWindow = options.contextWindow ?? DEFAULT_CONTEXT_WINDOW
   const { CreateWebWorkerMLCEngine } = await import('@mlc-ai/web-llm')
 
+  // What is already cached decides whether this is a download at all, and makes
+  // a reload mid-download read as the resume it is
+  const cached = await cachedDownload(model)
+  const sizeMb =
+    cached?.totalMb ?? WEBLLM_MODELS.find(option => option.id === model)?.downloadMb ?? 0
+  const resumedMb = cached?.cachedMb ?? 0
+  const tracker = new WebLLMLoadTracker(sizeMb, resumedMb)
+
+  // Before the report starts: a worker the page's CSP refuses is a load that
+  // never began, and a started report with no finish would count it abandoned
   const worker = new Worker(new URL('./webllm-worker.ts', import.meta.url), {
     type: 'module',
   })
-  debugAiChat('[webllm] loading %s', model)
+  const report =
+    sizeMb > 0 && resumedMb < sizeMb ? new WebLLMDownloadReport({ model, sizeMb, resumedMb }) : null
+  debugAiChat('[webllm] loading %s, %d of %d MB cached', model, resumedMb, sizeMb)
 
   try {
     const engine = await CreateWebWorkerMLCEngine(
       worker,
       model,
       {
-        initProgressCallback: report => {
-          // `progress` is a 0..1 fraction over the whole load, which is the only
-          // measure WebLLM reports: the byte counts are per-shard
-          debugAiChat('[webllm] %s', report.text)
-          options.onDownloadProgress?.({ loaded: report.progress, total: 1 })
+        initProgressCallback: initReport => {
+          debugAiChat('[webllm] %s', initReport.text)
+          const progress = tracker.update(initReport, performance.now())
+          report?.progress(progress)
+          options.onDownloadProgress?.(progress)
         },
       },
       // Only sent when it differs, so the default load is byte-for-byte the
@@ -257,6 +270,7 @@ export async function createWebLLMProvider(options: {
     )
 
     debugAiChat('[webllm] ready, %d token window', contextWindow)
+    report?.finish('loaded')
     return new WebLLMProvider({
       engine: engine as unknown as WebLLMEngine,
       model,
@@ -265,6 +279,7 @@ export async function createWebLLMProvider(options: {
     })
   } catch (error) {
     // A failed load leaves a worker holding a partially initialised engine
+    report?.finish('failed')
     worker.terminate()
     throw error
   }

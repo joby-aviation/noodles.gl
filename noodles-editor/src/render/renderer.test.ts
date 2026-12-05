@@ -1076,6 +1076,22 @@ describe('captureScreenshot', () => {
     clicks.restore()
   })
 
+  it('takes no screenshot and throws nothing when the save dialog is closed', async () => {
+    const clicks = spyOnDownloads()
+    vi.spyOn(globalThis, 'showSaveFilePicker').mockRejectedValue(
+      new DOMException('The user aborted a request.', 'AbortError')
+    )
+    const canvas = document.createElement('canvas')
+    try {
+      await expect(captureScreenshot('shot', () => canvas)).resolves.toBeUndefined()
+      expect(clicks.downloads).toEqual([])
+      expect(trackedEvents()).not.toContain('screenshot_taken')
+    } finally {
+      clicks.restore()
+      vi.restoreAllMocks()
+    }
+  })
+
   it('downloads a PNG when the browser has no save dialog', async () => {
     const restorePicker = withoutSavePicker()
     const clicks = spyOnDownloads()

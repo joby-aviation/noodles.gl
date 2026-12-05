@@ -56,6 +56,7 @@ interface TopMenuBarProps {
   takeScreenshot?: (source?: RenderSource) => Promise<void>
   isRendering?: boolean
   hasUnsavedChanges?: boolean
+  savedInBrowser?: boolean
   showOverlay?: boolean
   onChangeShowOverlay?: (show: boolean) => void
   showDebugInfo?: boolean
@@ -86,6 +87,7 @@ export function TopMenuBar({
   takeScreenshot,
   isRendering,
   hasUnsavedChanges,
+  savedInBrowser,
   showOverlay,
   onChangeShowOverlay,
   showDebugInfo,
@@ -599,7 +601,11 @@ export function TopMenuBar({
           </DropdownMenu.Root>
 
           <div className={s.breadcrumbContainer}>
-            <Breadcrumbs projectName={projectName} hasUnsavedChanges={hasUnsavedChanges} />
+            <Breadcrumbs
+              projectName={projectName}
+              hasUnsavedChanges={hasUnsavedChanges}
+              savedInBrowser={savedInBrowser}
+            />
           </div>
         </div>
 

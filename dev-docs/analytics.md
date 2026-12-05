@@ -71,7 +71,8 @@ VITE_GA_MEASUREMENT_ID=G-XXXXXXXXXX
 |-------|-----------|----------|
 | `project_created` | `method` | menu.tsx |
 | `project_imported` | - | menu.tsx |
-| `project_saved` | `storageType, isFirstSave` | menu.tsx |
+| `project_saved` | `storageType, promoted, automatic` | project-files.tsx; `automatic` when a new project moves to browser storage on its own |
+| `project_downloaded` | `storageType, source` | doc-noodles.tsx, project-files.tsx; `source: 'save'` when Save downloads because the browser has no folder picker |
 | `project_save_failed` | `storageType, error` | menu.tsx |
 | `project_exported` | `storageType` | menu.tsx |
 | `project_opened` | `storageType, source` | menu.tsx, doc-noodles.tsx, project-not-found-dialog.tsx |
@@ -188,7 +189,7 @@ When a CSV or JSON table is imported, the editor looks for coordinate columns so
 | `agent_prompt_copied` | `agent` (`claude_code`, `other`), `source` (`assistant_onboarding`), `withRequest` (whether the prompt carried the user's question; never its text) | assistant-onboarding.tsx |
 | `acp_bridge_saved` | - | settings-dialog.tsx |
 | `acp_bridge_cleared` | - | settings-dialog.tsx |
-| `webllm_model_selected` | `model` (a public WebLLM model id), `source` (`assistant_onboarding`, absent from Settings) | assistant-onboarding.tsx, settings-dialog.tsx |
+| `webllm_model_selected` | `model` (a public WebLLM model id), `source` (`assistant_onboarding`, absent from Settings), `cached` (onboarding only: how much of the model this browser already had, `none`, `partial` or `all`) | assistant-onboarding.tsx, settings-dialog.tsx |
 | `key_prompt_answered` | `key` (`mapbox`, `googleMaps`, `cesium`), `kind` (`choose`, `overridden`, `rejected`), `source` (`project`, `browser`, `env`) | key-prompts.tsx |
 | `key_prompt_dismissed` | `key`, `kind` (as above, or `reload` for the reload notice left after a choice) | key-prompts.tsx |
 | `next_step_shown` | `step` (`load-data`, `color-by-column`, `animate-camera`, `export-video`) | next-step-bar.tsx |
@@ -206,6 +207,9 @@ The website's "Use with your AI agent" section sends `agent_prompt_copied` too, 
 | `chat_message_sent` | `provider, model, source, lengthBucket, turnIndex, hasScreenshot` | chat-analytics.ts (from chat-panel.tsx) |
 | `chat_response_completed` | `provider, model, turnIndex, latencyMs, toolCallCount, stopped` | chat-analytics.ts |
 | `chat_response_failed` | `provider, model, turnIndex, latencyMs, errorCategory, errorName` | chat-analytics.ts |
+| `webllm_download_started` | `model, sizeMb, resumedMb` | webllm-download.ts |
+| `webllm_download_finished` | started properties + `outcome, downloadSeconds, durationSeconds` | webllm-download.ts |
+| `webllm_download_abandoned` | started properties + `downloadedMb, percent, phase, durationSeconds` | webllm-download.ts |
 
 - `outcome`: `success` or `failed`. A failed on-device load is usually GPU memory or a missing WebGPU adapter; the error message is never sent.
 - `assistant_onboarding_shown` fires each time the panel opens with no provider ready. `assistant_onboarding_closed` fires when its Close button is used, which is only shown before a provider is connected.
@@ -217,6 +221,10 @@ The website's "Use with your AI agent" section sends `agent_prompt_copied` too, 
 - `latencyMs`: from Send to the end of the reply. `toolCallCount`: the editor tools the reply called; an ACP agent's own tools (its shell, its file edits) are not counted. `stopped`: the user pressed Stop, and the reply is what had arrived by then.
 - `errorCategory`: `auth`, `rate_limit`, `context_length`, `network`, `server` (a 5xx), `disconnected` (the ACP bridge closed) or `unknown`. `errorName` is the error class (`TypeError`). The error message is never sent: providers quote their response, and it can echo the prompt.
 - The message, the reply, tool parameters and tool results are never sent.
+- `webllm_download_*`: a local model load with something left to fetch. Every `webllm_download_started` is followed by one of `webllm_download_finished` or `webllm_download_abandoned`, unless the tab crashes. A model already in the browser's cache sends none of them (`ai_provider_load` still fires).
+- `sizeMb`: the model's weights; `resumedMb`: how much of them the browser had cached when the load started, more than 0 after a reload interrupted an earlier download.
+- `webllm_download_finished` `outcome`: `loaded` (the model is ready) or `failed` (usually GPU memory; the error is never sent). `downloadSeconds` runs from the start to the last byte, absent when the load failed before then; `durationSeconds` also covers copying the model onto the GPU.
+- `webllm_download_abandoned`: the tab was closed or reloaded first (`pagehide`). `downloadedMb` and `percent` say how far the download got, cached part included; `phase` is `download` or `gpu` (the download was done and the GPU copy was not).
 
 ### App Updates
 
