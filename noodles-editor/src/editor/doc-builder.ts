@@ -11,6 +11,8 @@ export interface Built {
   edges: DocEdge[]
   /** The node to select and frame: the one holding what the user asked for. */
   primaryNodeId: string
+  /** The deck its layers draw in, when it draws any. */
+  deckId?: string
 }
 
 /** How features are drawn when a tool draws them: fill, outline and point colors, 0–255. */
@@ -140,7 +142,7 @@ export class DocBuilder {
   }
 
   built(primaryNodeId: string): Built {
-    return { nodes: this.nodes, edges: this.edges, primaryNodeId }
+    return { nodes: this.nodes, edges: this.edges, primaryNodeId, deckId: this.deckRef?.id }
   }
 }
 
@@ -225,21 +227,33 @@ export function placeBeforeDeck(
   }
 }
 
-/** Where a tool's nodes go: to the right of the network's nodes, level with the top ones. */
+/** Where a tool starts its nodes: right of the network's nodes, level with the top ones. */
 export function besideNetwork(doc: EditorDoc, network?: string): { x: number; y: number } {
   const here = doc.nodes.filter(n => n.parent === network)
   if (here.length === 0) return { x: 0, y: 0 }
   return { x: Math.max(...here.map(n => n.x)) + 400, y: Math.min(...here.map(n => n.y)) }
 }
 
+/**
+ * Where a tool's nodes go once built: left of the deck they draw in, or of their network's deck
+ * when they draw nothing, so the deck stays the rightmost node (see placeBeforeDeck).
+ */
+export function placeBuilt(doc: EditorDoc, built: Built, size?: NodeSize): void {
+  const parent = built.nodes[0]?.parent
+  const deckId = built.deckId ?? doc.nodes.find(n => n.op === 'deck' && n.parent === parent)?.id
+  if (deckId) placeBeforeDeck(doc, built.nodes, deckId, size)
+}
+
 /** Add what a tool built to the store's document in one edit, and select its main node. */
 export function commitBuilt(
   store: {
+    get(): { doc: EditorDoc }
     edit(fn: (doc: EditorDoc) => void, tag?: string): void
     set(patch: { selection: string[] }): void
   },
   built: Built
 ): void {
+  placeBuilt(store.get().doc, built)
   store.edit(d => {
     d.nodes.push(...built.nodes)
     d.edges.push(...built.edges)
