@@ -136,6 +136,13 @@ function handleError(error: unknown, operation: string): FileSystemError {
   }
 }
 
+// Whether the page may show a picker now: a click in the last few seconds. Browsers without
+// the API are left to try.
+function hasUserActivation(): boolean {
+  const activation = (navigator as { userActivation?: { isActive: boolean } }).userActivation
+  return activation ? activation.isActive : true
+}
+
 export async function getProjectDirectoryHandle(
   type: StorageType,
   projectName: string,
@@ -170,8 +177,10 @@ export async function getProjectDirectoryHandle(
           }
         }
 
-        // If no cached handle or invalid, maybe prompt user to select directory
-        if (!projectDirectory && promptIfMissing) {
+        // If no cached handle or invalid, maybe prompt user to select directory. The browser
+        // only shows the picker during a click; without one it throws a SecurityError, as when
+        // an autosave or an import runs on its own.
+        if (!projectDirectory && promptIfMissing && hasUserActivation()) {
           projectDirectory = await selectDirectory()
         }
 

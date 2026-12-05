@@ -1,6 +1,7 @@
 import { useReactFlow } from '@xyflow/react'
 import { useCallback } from 'react'
 import { docStore } from '../../editor/doc-store'
+import { projectSettled } from '../../editor/project-open'
 import { getRenderSurfaceSize } from '../../render/render-surface-size'
 import { analytics } from '../../utils/analytics'
 import { debugUI } from '../../utils/debug'
@@ -87,6 +88,9 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
       let analyticsTracked = false
 
       try {
+        // A project still opening, or a new one moving to browser storage, gets the file once
+        // it is done, so the file lands where the editor's document reads it
+        await projectSettled()
         const { currentProjectName, activeStorageType } = useFileSystemStore.getState()
         if (!currentProjectName) {
           analytics.track('file_import_failed', {
@@ -97,7 +101,7 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
             fileSize: file.size,
           })
           analyticsTracked = true
-          throw new Error('No project loaded. Please save or load a project first.')
+          throw new Error('The project is still opening. Try the import again in a moment.')
         }
 
         // Binary formats have to round-trip as a Blob; reading them as text corrupts them

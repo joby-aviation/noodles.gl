@@ -45,3 +45,11 @@
   line-height: 0;
   cursor: help;
 }
+
+.storageNote {
+  margin-left: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: help;
+}

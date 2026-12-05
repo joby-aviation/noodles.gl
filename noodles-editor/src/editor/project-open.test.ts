@@ -1,11 +1,24 @@
 // Opening the project the route names: the latest open wins, a failed open changes nothing,
-// and a not-found dialog goes away once another open starts
+// and a not-found dialog goes away once another open starts. A new project moves to this
+// browser's storage, and opens from there by its route.
 import type { EditorDoc } from '@noodles.gl/planner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileSystemStore } from '../noodles/filesystem-store'
-import { load } from '../noodles/storage'
+import { load, readAsset } from '../noodles/storage'
+import { getOPFSRoot } from '../noodles/utils/filesystem'
+import { memoryProjectStore } from '../noodles/utils/memory-project-store'
+import type { NoodlesProjectJSON } from '../noodles/utils/serialization'
 import { docStore } from './doc-store'
-import { closeProject, openFile, openRoute, savedAs, useProjectOpen } from './project-open'
+import {
+  closeProject,
+  keepNewProjectInBrowser,
+  NEW_PROJECT,
+  openFile,
+  openRoute,
+  projectSettled,
+  savedAs,
+  useProjectOpen,
+} from './project-open'
 
 vi.mock('../noodles/storage', async importOriginal => ({
   ...(await importOriginal<typeof import('../noodles/storage')>()),
@@ -119,5 +132,105 @@ describe('openRoute', () => {
     expect(docStore().get().doc.meta).toEqual({ from: 'picked' })
     expect(load).toHaveBeenCalledTimes(1)
     expect(useProjectOpen.getState()).toEqual({ status: 'open', route: '/projects/a' })
+  })
+})
+
+describe('a new project', () => {
+  // Folders this test made in the browser's storage
+  const made: string[] = []
+  const opfs = async () => {
+    const root = await getOPFSRoot()
+    const names: string[] = []
+    for await (const entry of root.values()) names.push(entry.name)
+    return { root, names }
+  }
+
+  beforeEach(() => {
+    useFileSystemStore.getState().reset()
+    memoryProjectStore.deleteProject(NEW_PROJECT)
+  })
+  afterEach(async () => {
+    closeProject()
+    vi.mocked(load).mockReset()
+    const root = await getOPFSRoot()
+    for (const name of made.splice(0)) await root.removeEntry(name, { recursive: true })
+  })
+
+  it('moves to this browser with its files once it has something in it', async () => {
+    await openRoute('/projects', NEW_PROJECT)
+    expect(useFileSystemStore.getState()).toMatchObject({
+      currentProjectName: NEW_PROJECT,
+      activeStorageType: 'memory',
+    })
+    memoryProjectStore.writeAsset(NEW_PROJECT, 'places.geojson', '{"type":"FeatureCollection"}')
+    const before = (await opfs()).names
+
+    const name = await keepNewProjectInBrowser(docNamed('edited') as unknown as NoodlesProjectJSON)
+    if (!name) throw new Error('expected the project to move')
+    made.push(name)
+
+    // A name no project in this browser had
+    expect(name).toMatch(/^untitled(-\d+)?$/)
+    expect(before).not.toContain(name)
+    const file = await readAsset('opfs', name, 'places.geojson')
+    expect(file.success && file.data).toBe('{"type":"FeatureCollection"}')
+    const dir = await (await opfs()).root.getDirectoryHandle(name)
+    const json = JSON.parse(
+      await (await (await dir.getFileHandle('noodles.json')).getFile()).text()
+    )
+    expect(json.name).toBe(name)
+    expect(useFileSystemStore.getState()).toMatchObject({
+      currentProjectName: name,
+      activeStorageType: 'opfs',
+    })
+    expect(useProjectOpen.getState()).toEqual({ status: 'open', route: `/projects/${name}` })
+    // The next new project starts empty
+    expect(memoryProjectStore.has(NEW_PROJECT)).toBe(false)
+  })
+
+  it('stays where it is when it is not the new project in memory', async () => {
+    vi.mocked(load).mockResolvedValueOnce(found('flights'))
+    await openRoute('/projects', 'flights')
+    expect(await keepNewProjectInBrowser(docNamed('x') as unknown as NoodlesProjectJSON)).toBe(null)
+    expect(useFileSystemStore.getState().currentProjectName).toBe('flights')
+  })
+
+  it('opens from this browser by its route when no folder is remembered for it', async () => {
+    const root = await getOPFSRoot()
+    const dir = await root.getDirectoryHandle('kept-in-browser', { create: true })
+    made.push('kept-in-browser')
+    const writable = await (
+      await dir.getFileHandle('noodles.json', { create: true })
+    ).createWritable()
+    await writable.write(JSON.stringify(docNamed('kept-in-browser')))
+    await writable.close()
+    useFileSystemStore.getState().setActiveStorageType('fileSystemAccess')
+    vi.mocked(load)
+      .mockResolvedValueOnce({
+        success: false,
+        error: { type: 'not-found', message: 'No cached directory handle' },
+      })
+      .mockResolvedValueOnce(found('kept-in-browser'))
+
+    await openRoute('/projects', 'kept-in-browser')
+
+    expect(vi.mocked(load).mock.calls.map(([type]) => type)).toEqual(['fileSystemAccess', 'opfs'])
+    expect(useFileSystemStore.getState()).toMatchObject({
+      currentProjectName: 'kept-in-browser',
+      activeStorageType: 'opfs',
+    })
+  })
+
+  it('settles once the open under way has finished', async () => {
+    const finish = deferLoad()
+    const opening = openRoute('/projects', 'a')
+    let settled = false
+    const waiting = projectSettled().then(() => (settled = true))
+    await settle()
+    expect(settled).toBe(false)
+    finish(found('a'))
+    await opening
+    await waiting
+    expect(useFileSystemStore.getState().currentProjectName).toBe('a')
   })
 })
