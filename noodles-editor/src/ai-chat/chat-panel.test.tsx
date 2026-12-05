@@ -795,3 +795,150 @@ describe('ChatPanel onboarding coding agent prompts', () => {
     expect(writeText.mock.calls[0][0]).toContain('> Map the bike stations')
   })
 })
+
+describe('ChatPanel turn analytics', () => {
+  // A prompt no tracked property could contain by chance
+  const PROMPT = 'Size the points by SECRET-PROMPT-91c2'
+
+  beforeEach(() => {
+    vi.spyOn(globalContextManager, 'waitForReady').mockResolvedValue({} as ContextLoader)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    getKeysStore().setAcpBridgeUrl(undefined)
+  })
+
+  function chatEvents(track: { mock: { calls: unknown[][] } }) {
+    return (track.mock.calls as [string, Record<string, unknown>?][]).filter(([event]) =>
+      event.startsWith('chat_')
+    )
+  }
+
+  async function renderPanel(initialMessage?: string) {
+    render(
+      <ReactFlowProvider>
+        <ChatPanel onClose={() => {}} isVisible initialMessage={initialMessage} />
+      </ReactFlowProvider>
+    )
+    await vi.waitFor(() => expect(screen.getByPlaceholderText('Ask for help...')).toBeTruthy())
+  }
+
+  async function send(text?: string) {
+    if (text !== undefined) {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    })
+  }
+
+  const replyWithTools: ClaudeResponse = {
+    message: `I sized them. You asked: ${PROMPT}`,
+    toolCalls: [
+      { name: 'list_nodes', params: { query: PROMPT }, result: { success: true } },
+      { name: 'apply_modifications', params: {}, result: { success: true } },
+    ],
+  }
+
+  it.each([
+    ['anthropic', () => getKeysStore().setBrowserKey('anthropic', 'sk-ant-test')],
+    [
+      'webllm',
+      () => {
+        useAgentModelStore.getState().setModel('webllm', WEBLLM_MODELS[0].id)
+        getKeysStore().setProviderPreference('webllm')
+      },
+    ],
+  ] as const)('tracks a %s turn without its text', async (provider, setUp) => {
+    setUp()
+    vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue(replyWithTools)
+    const track = vi.spyOn(analytics, 'track')
+    await renderPanel()
+
+    await send(PROMPT)
+    await send('And make them blue')
+
+    const events = chatEvents(track)
+    expect(events.map(([event]) => event)).toEqual([
+      'chat_message_sent',
+      'chat_response_completed',
+      'chat_message_sent',
+      'chat_response_completed',
+    ])
+    expect(events[0][1]).toEqual({
+      provider,
+      model: expect.any(String),
+      source: 'typed',
+      lengthBucket: '1-49',
+      turnIndex: 1,
+      hasScreenshot: false,
+    })
+    expect(events[1][1]).toEqual(
+      expect.objectContaining({ provider, turnIndex: 1, toolCallCount: 2, stopped: false })
+    )
+    expect(events[2][1]).toEqual(expect.objectContaining({ turnIndex: 2 }))
+    expect(JSON.stringify(track.mock.calls)).not.toContain('SECRET-PROMPT')
+  })
+
+  it('tracks an ACP turn that fails, without the error text', async () => {
+    getKeysStore().setAcpBridgeUrl('ws://localhost:7777/acp')
+    getKeysStore().setProviderPreference('acp')
+    vi.spyOn(AcpSession, 'connect').mockImplementation(
+      async () =>
+        ({
+          agentName: 'Fake agent',
+          models: [],
+          currentModel: 'fake-model',
+          supportsImages: false,
+          send: async () => {
+            throw new Error(`The ACP bridge closed the connection while running "${PROMPT}"`)
+          },
+          reset() {},
+          dispose() {},
+        }) as unknown as AcpSession
+    )
+    const track = vi.spyOn(analytics, 'track')
+    await renderPanel()
+
+    await send(PROMPT)
+
+    const events = chatEvents(track)
+    expect(events.map(([event]) => event)).toEqual(['chat_message_sent', 'chat_response_failed'])
+    expect(events[0][1]).toEqual(expect.objectContaining({ provider: 'acp', model: 'fake-model' }))
+    expect(events[1][1]).toEqual(
+      expect.objectContaining({
+        provider: 'acp',
+        errorCategory: 'disconnected',
+        errorName: 'Error',
+        latencyMs: expect.any(Number),
+      })
+    )
+    expect(JSON.stringify(track.mock.calls)).not.toContain('SECRET-PROMPT')
+  })
+
+  it('counts a Quick Start request once, and what is typed after it as typed', async () => {
+    getKeysStore().setBrowserKey('anthropic', 'sk-ant-test')
+    vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.' })
+    const track = vi.spyOn(analytics, 'track')
+    await renderPanel(PROMPT)
+    await vi.waitFor(() =>
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(PROMPT)
+    )
+
+    await send()
+    await send('Now animate it')
+    // A new conversation puts the request back in the input; it was counted already
+    fireEvent.click(screen.getByTitle('Start New Conversation'))
+    await vi.waitFor(() =>
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(PROMPT)
+    )
+    await send('Something else')
+
+    const sources = chatEvents(track)
+      .filter(([event]) => event === 'chat_message_sent')
+      .map(([, props]) => props?.source)
+    expect(sources).toEqual(['quick_start', 'typed', 'typed'])
+    expect(JSON.stringify(track.mock.calls)).not.toContain('SECRET-PROMPT')
+  })
+})
