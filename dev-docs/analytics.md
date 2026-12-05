@@ -193,6 +193,7 @@ When a CSV or JSON table is imported, the editor looks for coordinate columns so
 | `key_prompt_dismissed` | `key`, `kind` (as above, or `reload` for the reload notice left after a choice) | key-prompts.tsx |
 | `next_step_shown` | `step` (`load-data`, `color-by-column`, `animate-camera`, `export-video`) | next-step-bar.tsx |
 | `next_step_clicked` | `step` (as above) | next-step-bar.tsx |
+| `webgl_unavailable` | `source` (`probe`: the up-front check found no WebGL 2; `context_error`: deck.gl or MapLibre failed to create a context after it passed) | webgl-unavailable.tsx |
 
 The website's "Use with your AI agent" section sends `agent_prompt_copied` too, with `agent` and `location: 'landing'`, through the site's own PostHog and GA tags (`website/src/components/AgentQuickStart`). Before October 2026 both sent `claude_code_prompt_copied`. The prompt text itself is never sent.
 
@@ -232,6 +233,8 @@ Errors are tracked for all users regardless of consent to maintain application s
 | Event | Properties | Location |
 |-------|-----------|----------|
 | `$exception` | `source, componentStack` | index.tsx (React 19 error hooks) |
+
+A WebGL context failure ("Failed to create WebGL context", "Failed to initialize WebGL") is not sent as an `$exception`: the map area shows how to turn hardware acceleration on, and `webgl_unavailable` counts it once per page load.
 
 Error sources:
 - `react_error_boundary` - Errors caught by an Error Boundary

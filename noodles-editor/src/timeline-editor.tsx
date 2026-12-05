@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react'
 import ReactMapGL, { type MapProps, useControl } from 'react-map-gl/maplibre'
+import { WebGLUnavailable } from './components/webgl-unavailable'
 import {
   CAMERA_PARAMS,
   cameraControlOf,
@@ -80,6 +81,7 @@ import { TimelinePanel } from './timeline/components/TimelinePanel'
 import { getTimelineStore, useTimelineStore } from './timeline/timeline-store'
 import { debugRender } from './utils/debug'
 import setRef from './utils/set-ref'
+import { useWebGLUnavailable } from './utils/webgl-status'
 import { workerSetTimeout } from './utils/worker-timer'
 
 function useSequenceLength() {
@@ -948,6 +950,9 @@ export default function TimelineEditor() {
     map.triggerRepaint()
   }, [displayWidth, displayHeight])
 
+  // Without WebGL 2 neither deck.gl nor MapLibre can create a context, so show why instead
+  const webglUnavailable = useWebGLUnavailable()
+
   const renderContent = () => {
     const content = basemapEnabled ? (
       <ReactMapGL style={displayResolution} {...mapProps}>
@@ -1036,8 +1041,8 @@ export default function TimelineEditor() {
           flowGraph={flowGraph}
           spreadsheet={<SpreadsheetPane selectedNodeIds={selectedNodeIds ?? []} />}
         >
-          {!isRendering && <NextStepBar over="map" />}
-          {!isRendering && geographic && (
+          {!isRendering && !webglUnavailable && <NextStepBar over="map" />}
+          {!isRendering && !webglUnavailable && geographic && (
             <CameraToolbar
               control={cameraControl}
               camera={activeCamera}
@@ -1045,7 +1050,10 @@ export default function TimelineEditor() {
               changes={pendingCamera}
             />
           )}
-          {isFixedMode ? (
+          {webglUnavailable ? (
+            // Outside TransformScale, which would shrink it to the render resolution
+            <WebGLUnavailable />
+          ) : isFixedMode ? (
             <TransformScale
               scale={renderSettings.scaleControl}
               scaleMode={renderSettings.scaleMode}
