@@ -226,6 +226,21 @@ describe('ChatPanel on the free tier', () => {
     })
   })
 
+  it('keeps the free tier when the cap across everyone is reached', async () => {
+    vi.spyOn(AgentSession.prototype, 'send').mockRejectedValue(
+      new HostedTierError('shared_limit', "Everyone's free messages for today are used up")
+    )
+    renderPanel()
+    await vi.waitFor(() => expect(screen.getByPlaceholderText('Ask for help...')).toBeTruthy())
+
+    await send('Make the arcs red')
+
+    await vi.waitFor(() =>
+      expect(screen.getByText(/Everyone's free messages for today are used up/)).toBeTruthy()
+    )
+    expect(useHostedUsageStore.getState().exhausted).toBe(false)
+  })
+
   it('does not spend a message when the tier is busy', async () => {
     vi.spyOn(AgentSession.prototype, 'send').mockRejectedValue(
       new HostedTierError('busy', 'The free tier is busy right now')

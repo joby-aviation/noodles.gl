@@ -201,8 +201,8 @@ async function proxyCompletion(
   if (limit === 'global') {
     return error(
       429,
-      'The free tier is used up for today. It resets at midnight UTC.',
-      'free_limit'
+      "Everyone's free messages for today are used up. They reset at midnight UTC.",
+      'shared_limit'
     )
   }
 
@@ -246,7 +246,7 @@ async function proxyCompletion(
         waited += wait
         continue
       }
-      return error(429, 'The free tier is busy right now', 'busy')
+      return error(429, "The free tier is busy with other people's requests", 'busy')
     }
 
     if (!upstream.ok || !upstream.body) {

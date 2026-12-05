@@ -327,7 +327,10 @@ It only serves the assistant, and only for a first taste:
   cap. Keys hold the IP and the day's counts and expire after two days.
 
 Errors use the `{error: {message, code}}` shape `describeFailure` reads; `code` is
-`free_limit` or `busy` where the client needs to tell those apart.
+`free_limit` (this IP's messages), `shared_limit` (the cap across all IPs, which
+the editor does not hold against the user) or `busy` where the client needs to tell
+those apart. The chat says the tier is shared, since its limits are mostly other
+people's use.
 
 noodles.gl itself is served by GitHub Pages (`deploy-docs.yml`), where Functions do
 not run; Cloudflare Pages serves `noodles-gl.pages.dev` and the PR previews. So the

@@ -28,6 +28,7 @@ import { CHROME_MODELS, chromeAvailability } from './agent/providers/chrome'
 import {
   fetchHostedStatus,
   getCachedHostedStatus,
+  type HostedFailure,
   type HostedStatus,
   HostedTierError,
   hostedMessagesLeft,
@@ -704,10 +705,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
           ...prev,
           {
             role: 'assistant',
-            content:
-              error.failure === 'free_limit'
-                ? 'That is the end of the free tier. Connect a provider to keep going.'
-                : 'The free tier is busy right now. Try again in a minute, or use your own model.',
+            content: HOSTED_FAILURE_REPLY[error.failure],
           },
         ])
         return
@@ -1253,7 +1251,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
               )}
               {hostedSlow && (
                 <HostedNote
-                  text="The free model allows only a few requests a minute, so this reply can take a minute. Your own model answers faster."
+                  text="The free model is shared by everyone using Noodles.gl and allows only a few requests a minute, so this reply can take a minute. Your own model answers faster."
                   action="Add your own model"
                   onAction={() => openSetup('slow_reply')}
                 />
@@ -1535,6 +1533,15 @@ type HostedSetupSource = 'banner' | 'nudge' | 'slow_reply' | 'send'
 // How long a free-tier reply runs before the panel says it is waiting on the
 // provider's per-minute limit
 const HOSTED_SLOW_REPLY_MS = 8_000
+
+// The free tier is one key shared by everyone, so its limits are mostly other
+// people's use; the replies say so rather than looking like this user's fault
+const HOSTED_FAILURE_REPLY: Record<Exclude<HostedFailure, 'other'>, string> = {
+  free_limit: 'That is the end of the free tier. Connect a provider to keep going.',
+  shared_limit:
+    "Everyone's free messages for today are used up. They reset at midnight UTC, or connect a provider to keep going now.",
+  busy: "The free tier is busy with other people's requests. Try again in a minute, or use your own model.",
+}
 
 // A note recommending the user's own model over the free tier
 const HostedNote: FC<{ text: string; action: string; onAction: () => void }> = ({

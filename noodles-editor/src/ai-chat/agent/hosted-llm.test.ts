@@ -311,9 +311,13 @@ describe('hosted LLM daily caps', () => {
     const fromNewIp = () =>
       completion(newMessage(), { Origin: ORIGIN, 'CF-Connecting-IP': `198.51.100.${n++}` })
 
-    const statuses = await send(4, fromNewIp, env)
+    const statuses = await send(3, fromNewIp, env)
+    const refused = await handleHostedLlm(fromNewIp(), env, deps(streamed()))
 
-    expect(statuses).toEqual([200, 200, 200, 429])
+    expect(statuses).toEqual([200, 200, 200])
+    expect(refused.status).toBe(429)
+    // Not this user's messages, so the editor must not count them as used up
+    expect((await refused.json()).error.code).toBe('shared_limit')
   })
 
   it('keeps the default when a cap setting is not a positive whole number', async () => {
