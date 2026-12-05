@@ -203,10 +203,20 @@ The website's "Use with your AI agent" section sends `agent_prompt_copied` too, 
 | `ai_provider_load` | `provider, model, outcome` | chat-panel.tsx |
 | `assistant_onboarding_shown` | `hasPendingRequest` | chat-panel.tsx |
 | `assistant_onboarding_closed` | `hasPendingRequest` | chat-panel.tsx |
+| `chat_message_sent` | `provider, model, source, lengthBucket, turnIndex, hasScreenshot` | chat-analytics.ts (from chat-panel.tsx) |
+| `chat_response_completed` | `provider, model, turnIndex, latencyMs, toolCallCount, stopped` | chat-analytics.ts |
+| `chat_response_failed` | `provider, model, turnIndex, latencyMs, errorCategory, errorName` | chat-analytics.ts |
 
 - `outcome`: `success` or `failed`. A failed on-device load is usually GPU memory or a missing WebGPU adapter; the error message is never sent.
 - `assistant_onboarding_shown` fires each time the panel opens with no provider ready. `assistant_onboarding_closed` fires when its Close button is used, which is only shown before a provider is connected.
 - `hasPendingRequest`: whether the panel opened with a request from the Quick Start dialog still unsent. The request text is never sent.
+- Every `chat_message_sent` is followed by exactly one of `chat_response_completed` or `chat_response_failed`, for every provider: Anthropic, OpenRouter, a custom endpoint, WebLLM, Chrome and ACP agents. A reply that lands after the user started a new conversation still ends its turn.
+- `provider`: `anthropic`, `openrouter`, `custom`, `webllm`, `chrome` or `acp`. `model`: the model id, as in `ai_provider_load`; for ACP, the id the agent reports, or `unknown`.
+- `source`: `typed`, `quick_start` (the Quick Start dialog's request, sent as it arrived) or `quick_start_edited` (that request, changed first). The chat has no auto-send or suggested prompts yet.
+- `lengthBucket`: the message's length in characters, `1-49`, `50-199`, `200-999`, `1000-4999` or `5000+`. `turnIndex`: 1 for the conversation's first message, counting a loaded conversation's earlier ones.
+- `latencyMs`: from Send to the end of the reply. `toolCallCount`: the editor tools the reply called; an ACP agent's own tools (its shell, its file edits) are not counted. `stopped`: the user pressed Stop, and the reply is what had arrived by then.
+- `errorCategory`: `auth`, `rate_limit`, `context_length`, `network`, `server` (a 5xx), `disconnected` (the ACP bridge closed) or `unknown`. `errorName` is the error class (`TypeError`). The error message is never sent: providers quote their response, and it can echo the prompt.
+- The message, the reply, tool parameters and tool results are never sent.
 
 ### App Updates
 
@@ -266,28 +276,6 @@ These properties are automatically removed:
 - `username`, `email`, `url`, `path`, `filePath`
 
 ### Optional Future Tracking
-
-#### AI Chat Operations (`src/ai-chat/chat-panel.tsx`)
-
-```typescript
-import { analytics } from '../utils/analytics'
-
-// Message sent
-analytics.track('ai_message_sent', {
-  messageLength: message.length
-})
-
-// Modifications applied
-analytics.track('ai_modifications_applied', {
-  count: modifications.length,
-  success: true
-})
-
-// Errors
-analytics.track('ai_error', {
-  errorType: error.name || 'unknown'
-})
-```
 
 #### User Interactions (`src/noodles/noodles.tsx`)
 

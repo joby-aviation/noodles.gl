@@ -40,6 +40,7 @@ import {
 import { AgentSession, type ChatSession } from './agent/session'
 import type { AgentProvider, AgentUsage, DownloadProgress, ProviderId } from './agent/types'
 import { webSearchConfigFor } from './agent/web-search'
+import { trackChatTurn } from './chat-analytics'
 import styles from './chat-panel.module.css'
 import { AssistantOnboarding } from './components/assistant-onboarding'
 import { loadConversation, saveConversation } from './conversation-history'
@@ -448,9 +449,13 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
   }, [loadId, turns])
 
   // Handle initial message from quick start modal
+  // Kept until the next send, so analytics can tell a Quick Start request sent as it arrived
+  // from one the user changed first
+  const quickStartRequestRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (initialMessage && isVisible && messages.length === 0) {
       setInput(initialMessage)
+      quickStartRequestRef.current = initialMessage
     }
   }, [initialMessage, isVisible, messages.length])
 
@@ -498,6 +503,21 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     const screenshot = pendingScreenshot
     setPendingScreenshot(null)
 
+    const tracked = trackChatTurn({
+      provider: providerId,
+      // An ACP agent names its own models; the others resolve the same way a load does
+      model:
+        providerId === 'acp'
+          ? (acpAgent?.current ?? 'unknown')
+          : (resolveProviderModel({ providerId, model: sessionModel, customEndpoint }) ??
+            'unconfigured'),
+      text: input,
+      quickStartRequest: quickStartRequestRef.current,
+      turnIndex: messages.filter(m => m.role === 'user').length + 1,
+      hasScreenshot: Boolean(screenshot),
+    })
+    quickStartRequestRef.current = undefined
+
     let proposal: ModificationProposal | null = null
     // Where the run's edits start: Reject comes back here, Accept folds them into one undo step
     const runMark = docStore().mark()
@@ -514,6 +534,12 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
           if (event.type === 'tool_call') turns.addTool(run.runId, event.name)
           if (event.type === 'usage') setLastUsage(event.usage)
         },
+      })
+      // Before the isCurrent check, so a reply that lands after the user moved on still ends
+      // its chat_message_sent
+      tracked.completed({
+        toolCallCount: response.toolCalls?.length ?? 0,
+        stopped: run.signal.aborted,
       })
       if (!turns.isCurrent(run.runId)) return
 
@@ -550,6 +576,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
       }
     } catch (error) {
       debugAiChat('Error sending message:', error)
+      tracked.failed(error)
       if (!turns.isCurrent(run.runId)) return
 
       // Check error type and provide helpful messages
