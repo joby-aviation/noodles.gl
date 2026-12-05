@@ -566,21 +566,23 @@ describe('runAgent tool disclosure', () => {
     expect(provider.requests[0].tools.map(t => t.name).sort()).toEqual([
       'apply_modifications',
       'find_tools',
+      'get_documentation',
       'get_node_info',
       'get_node_output',
+      'get_operator_schema',
       'list_nodes',
     ])
   })
 
   it('offers a tool on the next request once find_tools unlocked it', async () => {
     const provider = fakeProvider([
-      { tools: [{ name: 'find_tools', input: { query: 'documentation' } }] },
+      { tools: [{ name: 'find_tools', input: { query: 'examples' } }] },
       { text: 'done' },
     ])
 
     await run({ provider })
 
-    expect(provider.requests[1].tools.map(t => t.name)).toContain('get_documentation')
+    expect(provider.requests[1].tools.map(t => t.name)).toContain('list_examples')
   })
 
   it('unlocks a tool the model called without being offered it', async () => {
@@ -595,6 +597,87 @@ describe('runAgent tool disclosure', () => {
 
     expect(search).toHaveBeenCalled()
     expect(router.isCallable('search_code')).toBe(true)
+  })
+})
+
+describe('runAgent with a provider that refuses unsent tools', () => {
+  // What Groq says when the reply calls a tool the request left out
+  const refusal = (name: string) =>
+    new Error(
+      `Tool call validation failed: attempted to call tool '${name}' which was not in request.tools`
+    )
+
+  // Throws `error` on the first request, then follows `turns`
+  function refusingProvider(error: Error, turns: ScriptedTurn[], streamFirst = false) {
+    const inner = fakeProvider(turns)
+    let refused = false
+    return {
+      ...inner,
+      async *stream(request: AgentRequest): AsyncIterable<AgentEvent> {
+        if (!refused) {
+          refused = true
+          inner.requests.push(request)
+          if (streamFirst) yield { type: 'text_delta', text: 'Let me look' }
+          throw error
+        }
+        yield* inner.stream(request)
+      },
+    }
+  }
+
+  it('unlocks the tool and asks again', async () => {
+    const events: AgentEvent[] = []
+    const provider = refusingProvider(refusal('list_examples'), [{ text: 'done' }])
+
+    const result = await run({ provider, onEvent: event => events.push(event) })
+
+    expect(result.text).toBe('done')
+    expect(provider.requests).toHaveLength(2)
+    expect(provider.requests[0].tools.map(t => t.name)).not.toContain('list_examples')
+    expect(provider.requests[1].tools.map(t => t.name)).toContain('list_examples')
+    expect(events).toContainEqual({
+      type: 'diagnostic',
+      kind: 'unsent_tool_retried',
+      detail: 'list_examples',
+    })
+  })
+
+  it('asks again only once per step', async () => {
+    const inner = fakeProvider([])
+    const provider = {
+      ...inner,
+      // biome-ignore lint/correctness/useYield: it only throws
+      async *stream(request: AgentRequest): AsyncIterable<AgentEvent> {
+        inner.requests.push(request)
+        throw refusal(inner.requests.length === 1 ? 'list_examples' : 'get_example')
+      },
+    }
+
+    await expect(run({ provider })).rejects.toThrow("'get_example'")
+    expect(inner.requests).toHaveLength(2)
+  })
+
+  it('does not ask again once the reply has started streaming', async () => {
+    const provider = refusingProvider(refusal('list_examples'), [{ text: 'done' }], true)
+
+    await expect(run({ provider })).rejects.toThrow('list_examples')
+    expect(provider.requests).toHaveLength(1)
+  })
+
+  it('passes on a refusal of a tool that does not exist or was already sent', async () => {
+    for (const name of ['no_such_tool', 'list_nodes']) {
+      const provider = refusingProvider(refusal(name), [{ text: 'done' }])
+
+      await expect(run({ provider })).rejects.toThrow(name)
+      expect(provider.requests).toHaveLength(1)
+    }
+  })
+
+  it('passes on any other error', async () => {
+    const provider = refusingProvider(new Error('The free tier is busy right now'), [])
+
+    await expect(run({ provider })).rejects.toThrow('busy')
+    expect(provider.requests).toHaveLength(1)
   })
 })
 

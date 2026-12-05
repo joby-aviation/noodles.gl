@@ -39,11 +39,11 @@ const TARGETS: Target[] = [
 // Measured token counts. When the test fails, it prints the new values; copy them
 // here, and say in the PR what moved them.
 const BASELINE: Record<string, Record<Measured, number>> = {
-  'webllm 4k (today)': { system: 1716, tools: 643, headroom: 969, headroomAfterInspect: 727 },
-  'chrome 6k (fallback)': { system: 1716, tools: 643, headroom: 2785, headroomAfterInspect: 2317 },
-  'webllm 16k': { system: 1716, tools: 643, headroom: 13257, headroomAfterInspect: 12449 },
-  'webllm 32k': { system: 1716, tools: 643, headroom: 29641, headroomAfterInspect: 27069 },
-  'anthropic 200k': { system: 1716, tools: 661, headroom: 189431, headroomAfterInspect: 186859 },
+  'webllm 4k (today)': { system: 1716, tools: 823, headroom: 775, headroomAfterInspect: 533 },
+  'chrome 6k (fallback)': { system: 1716, tools: 823, headroom: 2591, headroomAfterInspect: 2123 },
+  'webllm 16k': { system: 1716, tools: 823, headroom: 13063, headroomAfterInspect: 12255 },
+  'webllm 32k': { system: 1716, tools: 823, headroom: 29447, headroomAfterInspect: 26875 },
+  'anthropic 200k': { system: 1716, tools: 876, headroom: 189202, headroomAfterInspect: 186630 },
 }
 
 // About one default tool's schema. An operator name or a small doc edit in an

@@ -20,12 +20,17 @@ import type { ToolResult } from '../types'
 export const FIND_TOOLS_NAME = 'find_tools'
 
 // Always sent. Enough to inspect the graph and act on it without a lookup, so
-// the common "change this node" request needs no discovery round-trip.
+// the common "change this node" request needs no discovery round-trip. Every
+// tool the system prompt names belongs here (tool-router.test.ts checks it):
+// a model calls a tool it was told about without unlocking it first, and some
+// providers, Groq among them, reject a call to a tool the request did not send.
 export const TIER0_TOOL_NAMES: readonly string[] = [
   'list_nodes',
   'get_node_info',
   'get_node_output',
   'apply_modifications',
+  'get_operator_schema',
+  'get_documentation',
   FIND_TOOLS_NAME,
 ]
 
@@ -156,6 +161,16 @@ export class ToolRouter {
 
   getUnlocked(): string[] {
     return [...this.unlocked]
+  }
+
+  // Unlocks one tool by exact name, for a provider that refused a call to it
+  // because the request did not send it. False when there is no such tool, it is
+  // out of scope, or it was already sent, so the caller knows a retry would fail
+  // the same way.
+  unlockTool(name: string): boolean {
+    if (this.isCallable(name) || !this.isAllowed(name) || !this.lookup(name)) return false
+    this.unlock(name)
+    return true
   }
 
   // Handles a find_tools call: scores the full surface, unlocks the winners,

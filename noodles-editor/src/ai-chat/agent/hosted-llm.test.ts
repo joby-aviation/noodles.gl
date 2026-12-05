@@ -55,10 +55,12 @@ function conversation(userMessages = 1) {
   return { model: 'whatever-the-client-asked', messages, max_tokens: 8192, stream: true }
 }
 
-// The first request of a turn, which ends in the user's message
+// The first request of a turn, which ends in the user's message. Each one is a
+// different message, since the same one asked again is not counted twice.
+let asked = 0
 function newMessage() {
   const body = conversation(0)
-  body.messages.push({ role: 'user', content: 'question' })
+  body.messages.push({ role: 'user', content: `question ${++asked}` })
   return body
 }
 
@@ -256,6 +258,34 @@ describe('hosted LLM daily caps', () => {
 
     expect(followUp).toBe(200)
     expect(another).toBe(429)
+  })
+
+  it('does not count asking again with the same messages as a new message', async () => {
+    await send(9, () => completion(newMessage()))
+    const asked = () => {
+      const body = newMessage()
+      body.messages[1].content = 'the tenth question'
+      return completion(body)
+    }
+
+    const statuses = await send(3, asked)
+    const [another] = await send(1, () => completion(newMessage()))
+
+    expect(statuses).toEqual([200, 200, 200])
+    expect(another).toBe(429)
+  })
+
+  it('counts a message asked again once when others on the IP sent messages in between', async () => {
+    const first = newMessage()
+
+    const [sent] = await send(1, () => completion(first))
+    await send(3, () => completion(newMessage()))
+    const [again] = await send(1, () => completion(first))
+    const statuses = await send(7, () => completion(newMessage()))
+
+    expect([sent, again]).toEqual([200, 200])
+    expect(statuses.slice(0, 6).every(status => status === 200)).toBe(true)
+    expect(statuses[6]).toBe(429)
   })
 
   it('caps requests per IP at 50 a day, tool steps included', async () => {

@@ -316,7 +316,8 @@ It only serves the assistant, and only for a first taste:
   and is passed on as `429 busy`.
 - Daily caps in a KV namespace bound as `LLM_LIMITS`, by UTC day: 10 new messages
   and 50 requests per IP (a request is a new message when it ends in a `user`
-  message; the tool steps after it are not), and 400 requests across all IPs. The
+  message; the tool steps after it are not, and the same messages asked again after
+  a refused reply count once), and 400 requests across all IPs. The
   caps are required: without the binding, without a `CF-Connecting-IP` header, or
   when KV fails, the Function serves nothing. Each admitted request writes two keys,
   and KV's free plan allows 1,000 writes a day, so raise the global cap only on a
@@ -501,11 +502,20 @@ The old client sent 13 tool schemas on every request and hid 9 retrieval tools
 behind `exposeToChat: false` — which meant the chat could never reach the docs,
 examples, or code-search tools at all. That flag is gone.
 
-Now five tools are always sent — `list_nodes`, `get_node_info`, `get_node_output`,
-`apply_modifications`, `find_tools` — and `find_tools({query})` keyword-scores the
-whole surface, returns full input schemas for the best matches, and unlocks them for
-the rest of the conversation. How many stay unlocked at once depends on the window:
-2 below 16k, 6 below 100k, unlimited above.
+Now seven tools are always sent — `list_nodes`, `get_node_info`, `get_node_output`,
+`apply_modifications`, `get_operator_schema`, `get_documentation`, `find_tools` — and
+`find_tools({query})` keyword-scores the whole surface, returns full input schemas for
+the best matches, and unlocks them for the rest of the conversation. How many stay
+unlocked at once depends on the window: 2 below 16k, 6 below 100k, unlimited above.
+
+The system prompt names only those seven, and reaches the rest through `find_tools`
+queries (`"examples"`, `"source code"`). A model calls a tool the prompt names without
+unlocking it first. The loop runs such a call anyway, but Groq checks a reply's tool
+calls against the request and refuses the whole reply, which made every free-tier
+first message fail until `get_operator_schema` and `get_documentation` joined the
+always-on set (about 190 tokens). `tool-router.test.ts` fails when the prompt names
+any other tool. If a provider still refuses an unsent tool, the loop unlocks it and
+asks again, once per step and only before anything has streamed.
 
 Sub-agents get a narrowed router via `ToolRouter`'s `allow` option. Toolsets are
 allowlists rather than deny-lists, so a new mutating tool cannot quietly become

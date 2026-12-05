@@ -55,6 +55,9 @@ const DEFAULT_DAILY_MESSAGES_PER_IP = 10
 const DEFAULT_DAILY_REQUESTS_PER_IP = 50
 const DEFAULT_DAILY_REQUESTS = 400
 const LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60
+// Messages remembered per IP, so a refused reply asked again still counts once
+// when other tabs or people on the same IP sent messages in between
+const RECENT_MESSAGES = 8
 // An agent turn makes several requests in a row, which can trip a per-minute
 // token limit halfway through. Waiting it out beats failing the turn.
 const MAX_RATE_LIMIT_RETRIES = 2
@@ -175,11 +178,14 @@ async function proxyCompletion(
   if (!ip) return error(403, 'The free tier only serves the Noodles.gl editor')
 
   // A request that ends in a user message starts a new answer; the ones after it
-  // in the same turn end in tool results
-  const newMessage = body.messages?.at(-1)?.role === 'user'
+  // in the same turn end in tool results. The assistant asks again with the same
+  // messages when the provider refuses a reply, so the message is fingerprinted
+  // and that second ask is not counted as a second message.
+  const last = body.messages?.at(-1)
+  const message = last?.role === 'user' ? await messageFingerprint(body.messages ?? []) : null
   let limit: DailyLimit
   try {
-    limit = await admitDaily(kv, env, ip, newMessage)
+    limit = await admitDaily(kv, env, ip, message)
   } catch {
     return error(503, 'The free tier is not available right now')
   }
@@ -311,7 +317,7 @@ async function admitDaily(
   kv: KVNamespace,
   env: HostedLlmEnv,
   ip: string,
-  newMessage: boolean
+  message: string | null
 ): Promise<DailyLimit> {
   const day = new Date().toISOString().slice(0, 10)
   const ipKey = `ip:${ip}:${day}`
@@ -319,6 +325,7 @@ async function admitDaily(
   const [ipValue, globalValue] = await Promise.all([kv.get(ipKey), kv.get(globalKey)])
   const counts = parseCounts(ipValue)
   const total = Number(globalValue) || 0
+  const newMessage = message !== null && !counts.recent.includes(message)
 
   if (
     (newMessage &&
@@ -334,6 +341,7 @@ async function admitDaily(
   const next = {
     messages: counts.messages + (newMessage ? 1 : 0),
     requests: counts.requests + 1,
+    recent: newMessage ? [...counts.recent, message].slice(-RECENT_MESSAGES) : counts.recent,
   }
   await Promise.all([
     kv.put(ipKey, JSON.stringify(next), { expirationTtl: LIMIT_TTL_SECONDS }),
@@ -342,13 +350,36 @@ async function admitDaily(
   return 'ok'
 }
 
-function parseCounts(value: string | null): { messages: number; requests: number } {
+interface DailyCounts {
+  messages: number
+  requests: number
+  // Fingerprints of the latest messages counted, oldest first
+  recent: string[]
+}
+
+function parseCounts(value: string | null): DailyCounts {
   try {
-    const parsed = value ? (JSON.parse(value) as { messages?: unknown; requests?: unknown }) : {}
-    return { messages: Number(parsed.messages) || 0, requests: Number(parsed.requests) || 0 }
+    const parsed = value
+      ? (JSON.parse(value) as { messages?: unknown; requests?: unknown; recent?: unknown })
+      : {}
+    const recent = Array.isArray(parsed.recent)
+      ? parsed.recent.filter((entry): entry is string => typeof entry === 'string')
+      : []
+    return {
+      messages: Number(parsed.messages) || 0,
+      requests: Number(parsed.requests) || 0,
+      recent,
+    }
   } catch {
-    return { messages: 0, requests: 0 }
+    return { messages: 0, requests: 0, recent: [] }
   }
+}
+
+// 64 bits of a hash over the user messages so far: enough to tell a repeated ask
+// from a new message, and nothing to read the message back from
+async function messageFingerprint(messages: Array<{ role?: unknown; content?: unknown }>) {
+  const asked = messages.filter(m => m?.role === 'user').map(m => m.content)
+  return (await sha256Hex(JSON.stringify(asked))).slice(0, 16)
 }
 
 // A setting that is not a positive whole number falls back to the default
