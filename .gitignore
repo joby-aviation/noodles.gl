@@ -27,6 +27,8 @@ venv.bak/
 .idea
 .DS_Store
 *.zip
+# Zipped test fixtures, such as zipped shapefiles
+!**/__fixtures__/**/*.zip
 *.rar
 *.log
 .exit_code

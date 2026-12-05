@@ -26,6 +26,8 @@ A **GeoJSON** node (`geojson`) reads GeoJSON, and any vector file DuckDB spatial
 
 A shapefile is several files with one name. Import or drop the `.shp` together with its `.shx` (required) and `.dbf` (the attributes), and its `.prj` and `.cpg` if it has them.
 
+A zipped shapefile, the usual way one is shared, can be imported or dropped as it is. Noodles opens the zip in the browser, converts the shapefile to GeoJSON in longitude and latitude (reprojecting it from its `.prj`), and saves it in the project as `<name>.geojson`. A zip that holds one CSV, TSV, JSON or GeoJSON file imports that file. A zip with several shapefiles or data files is not imported: unzip it and import one at a time.
+
 ### Overture Maps and OpenStreetMap
 
 - **Overture Maps** (places, buildings, roads, worldwide): query its Parquet files on S3 from a `sql` node. See the <EditorLink example="overture-nyc-parks">Overture NYC Parks example</EditorLink> and [docs.overturemaps.org](https://docs.overturemaps.org/).

@@ -16,6 +16,7 @@ import {
   isBinaryFormat,
   isImportable,
 } from '../noodles/components/tools/import-pipelines'
+import { fileFromZip, ZipImportError } from '../noodles/components/tools/zip-import'
 import { analytics } from '../utils/analytics'
 import { CURATED_EXAMPLES, ExamplesView } from './examples-view'
 import {
@@ -131,7 +132,7 @@ export function QuickStartModal({
   const validateFile = useCallback((file: File): string | null => {
     // Same formats as dropping a file on the canvas
     if (!isImportable(file.name)) {
-      return 'Please upload a CSV, TSV, JSON, GeoJSON, Shapefile, GeoParquet, or PMTiles file.'
+      return 'Please upload a CSV, TSV, JSON, GeoJSON, Shapefile (or a zipped one), GeoParquet, or PMTiles file.'
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -152,17 +153,31 @@ export function QuickStartModal({
     const settle = (found: CoordinateDetection | null) => {
       if (latestFileRef.current === file) setDetection(found)
     }
-    // Binary formats carry their own geometry and can't be read as text
-    if (isBinaryFormat(detectFormat(file.name))) {
-      settle(null)
-      return
-    }
-    file
-      .text()
-      .then(contents =>
-        settle(detectFileCoordinates(detectFormat(file.name, contents), contents) ?? null)
-      )
-      .catch(() => settle(null))
+    // A zip is opened now, so a zip that holds nothing to import says so before the user
+    // commits; it is opened again when it is imported
+    const opened = extensionOf(file.name) === 'zip' ? fileFromZip(file) : Promise.resolve(file)
+    opened
+      .then(async inner => {
+        // Binary formats carry their own geometry and can't be read as text
+        if (isBinaryFormat(detectFormat(inner.name))) return settle(null)
+        const contents = await inner.text()
+        settle(detectFileCoordinates(detectFormat(inner.name, contents), contents) ?? null)
+      })
+      .catch(error => {
+        if (!(error instanceof ZipImportError)) return settle(null)
+        if (latestFileRef.current !== file) return
+        analytics.track('file_import_failed', {
+          fileType: 'zip',
+          attemptedFormat: 'zip',
+          reason: error.reason,
+          source: 'quickstart',
+          fileSize: file.size,
+        })
+        latestFileRef.current = null
+        setUploadedFile(null)
+        setDetection(undefined)
+        setError(error.message)
+      })
   }, [])
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {

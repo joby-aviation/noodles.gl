@@ -12,6 +12,8 @@ import {
   resetRenderSurfaceSize,
   setRenderSurfaceSize,
 } from '../../../render/render-surface-size'
+import { analytics } from '../../../utils/analytics'
+import parksZipUrl from '../../components/tools/__fixtures__/zip-import/parks-svy21.zip?url'
 import { hasCoordinates, viewStateForBounds } from '../../components/tools/detect-coordinates'
 import { useFileSystemStore } from '../../filesystem-store'
 import { readAsset, readAssetBinary } from '../../storage'
@@ -122,6 +124,52 @@ describe('useFileImport', () => {
         hook().current.importFile(shp, { x: 0, y: 0 }, 'test', [shp, named('roads.dbf', 33)])
       ).rejects.toThrow('roads.shp needs the .shx beside it')
       expect(docStore().get().doc.nodes).toEqual([])
+    })
+  })
+
+  describe('a zip', () => {
+    const hook = () =>
+      renderHook(() => useFileImport({ getBasePosition: () => ({ x: 0, y: 0 }) })).result
+
+    it('imports a zipped shapefile as GeoJSON in lng/lat, framed on the map', async () => {
+      const bytes = await (await fetch(parksZipUrl)).arrayBuffer()
+      const zip = new File([bytes], 'parks.zip', { type: 'application/zip' })
+      const imported = await hook().current.importFile(zip, { x: 0, y: 0 }, 'test')
+
+      expect(imported.format).toBe('geojson')
+      expect(imported.detection?.kind).toBe('geojson')
+      const written = await readAsset('memory', 'import-test', 'parks-svy21.geojson')
+      expect(written.success && JSON.parse(written.data).features).toHaveLength(3)
+      const { nodes } = docStore().get().doc
+      expect(nodes.find(n => n.op === 'geojson')?.params.url).toBe('@/parks-svy21.geojson')
+      // The deck is framed on Singapore, not on the SVY21 grid's metres
+      const deck = nodes.find(n => n.op === 'deck')
+      expect(deck?.params.longitude).toBeCloseTo(103.876, 2)
+      expect(deck?.params.latitude).toBeCloseTo(1.3075, 2)
+      expect(analytics.track).toHaveBeenCalledWith(
+        'file_imported',
+        expect.objectContaining({ fileType: 'zip', fileFormat: 'geojson', fileSize: zip.size })
+      )
+    })
+
+    it('says what a zip holds when nothing in it imports, and tracks why', async () => {
+      const JSZip = (await import('jszip')).default
+      const archive = new JSZip()
+      archive.file('notes.txt', 'hello')
+      const zip = new File([await archive.generateAsync({ type: 'arraybuffer' })], 'notes.zip')
+
+      await expect(hook().current.importFile(zip, { x: 0, y: 0 }, 'test')).rejects.toThrow(
+        'notes.zip holds nothing Noodles can read (found notes.txt)'
+      )
+      expect(docStore().get().doc.nodes).toEqual([])
+      expect(analytics.track).toHaveBeenCalledWith('file_import_failed', {
+        fileType: 'zip',
+        attemptedFormat: 'zip',
+        reason: 'zip_no_supported_file',
+        source: 'test',
+        fileSize: zip.size,
+      })
+      expect(analytics.track).toHaveBeenCalledTimes(1)
     })
   })
 })
