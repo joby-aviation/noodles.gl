@@ -284,7 +284,7 @@ OpenAI-compatible provider, Groq by default, with a key the browser never sees:
 
 | Route | |
 | --- | --- |
-| `GET /api/llm/status` | `{available, model, providerName, contextWindow, freeMessages}`; `available` is false without a key, and on localhost the route does not exist at all |
+| `GET /api/llm/status` | `{available, model, providerName, contextWindow, freeMessages}`; `available` is false without a key or the `LLM_LIMITS` binding, and on localhost the route does not exist at all |
 | `POST /api/llm/v1/chat/completions` | the proxied request, streamed back as SSE |
 
 It only serves the assistant, and only for a first taste:
@@ -301,8 +301,14 @@ It only serves the assistant, and only for a first taste:
 - A per-minute 429 from the provider is waited out (up to 15 s, twice), because one
   agent turn makes several requests in a row. A longer `Retry-After` is a daily limit
   and is passed on as `429 busy`.
-- With a KV namespace bound as `LLM_LIMITS`, 60 requests per IP per day. Without
-  one, the provider's own quota is the backstop.
+- Daily caps in a KV namespace bound as `LLM_LIMITS`, by UTC day: 10 new messages
+  and 50 requests per IP (a request is a new message when it ends in a `user`
+  message; the tool steps after it are not), and 400 requests across all IPs. The
+  caps are required: without the binding, without a `CF-Connecting-IP` header, or
+  when KV fails, the Function serves nothing. Each admitted request writes two keys,
+  and KV's free plan allows 1,000 writes a day, so raise the global cap only on a
+  paid plan. KV is eventually consistent, so a burst can get a few requests past a
+  cap. Keys hold the IP and the day's counts and expire after two days.
 
 Errors use the `{error: {message, code}}` shape `describeFailure` reads; `code` is
 `free_limit` or `busy` where the client needs to tell those apart.
@@ -319,12 +325,17 @@ than that, which is why `contextWindow` is 8192 rather than the model's own wind
 **Setup**, in the Cloudflare dashboard under the `noodles-gl` Pages project, Settings,
 Variables and Secrets, for Production and Preview:
 
-1. `HOSTED_LLM_API_KEY` (secret): a Groq key from console.groq.com.
+1. `HOSTED_LLM_API_KEY` (secret): a Groq key from console.groq.com, made in a Groq
+   organization with no payment method, so going over its quota means rate limits
+   rather than a bill.
 2. Optional: `HOSTED_LLM_BASE_URL`, `HOSTED_LLM_MODEL` and `HOSTED_LLM_PROVIDER_NAME`
    to use another provider or model. Defaults are `https://api.groq.com/openai/v1`,
    `openai/gpt-oss-120b` and `Groq`. `HOSTED_LLM_ALLOWED_ORIGINS` replaces the
    `https://noodles.gl` default.
-3. Optional: a KV namespace bound as `LLM_LIMITS` for the per-IP cap.
+3. Required: a KV namespace (Workers & Pages, KV), bound to the project as
+   `LLM_LIMITS` under Settings, Bindings, for Production and Preview. Without it the
+   tier stays off. `HOSTED_LLM_DAILY_MESSAGES_PER_IP`, `HOSTED_LLM_DAILY_REQUESTS_PER_IP`
+   and `HOSTED_LLM_DAILY_REQUESTS` change the caps (defaults 10, 50 and 400).
 
 Changes to variables apply to the next deployment.
 

@@ -17,17 +17,23 @@
 //   size, message count and output tokens, and the model chosen here rather than
 //   by the client. noodles.gl itself is served by GitHub Pages, where Functions do
 //   not run, so the editor there calls noodles-gl.pages.dev across origins.
-// - Optionally a per-IP daily request cap, when a KV namespace is bound as
-//   LLM_LIMITS. Without it the provider's own quota is the backstop.
+// - Daily caps kept in a KV namespace bound as LLM_LIMITS: messages and requests
+//   per IP, and requests across everyone. They are required: without the binding,
+//   or when KV fails, the tier reports itself unavailable and serves nothing.
 //
 // Configured in the Pages project's settings:
 //   HOSTED_LLM_API_KEY   secret; without it the tier reports itself unavailable
+//   LLM_LIMITS           KV namespace binding; without it, the same
 //   HOSTED_LLM_BASE_URL  default https://api.groq.com/openai/v1
 //   HOSTED_LLM_MODEL     default openai/gpt-oss-120b
 //   HOSTED_LLM_PROVIDER_NAME  shown to users as where their messages go; default
 //                        Groq, or the base URL's host when that is overridden
 //   HOSTED_LLM_ALLOWED_ORIGINS  comma-separated origins besides this site's own;
 //                        default https://noodles.gl
+//   HOSTED_LLM_DAILY_MESSAGES_PER_IP  default 10 user messages per IP per day
+//   HOSTED_LLM_DAILY_REQUESTS_PER_IP  default 50; one message can take several
+//                        requests when the assistant calls tools
+//   HOSTED_LLM_DAILY_REQUESTS  default 400, across all IPs
 
 export const CORE_PROMPT_FINGERPRINT = {
   length: 2811,
@@ -43,7 +49,12 @@ const MAX_BODY_BYTES = 256 * 1024
 const MAX_SYSTEM_CHARS = 32_000
 const MAX_MESSAGES = 80
 const MAX_TOOLS = 64
-const DAILY_REQUESTS_PER_IP = 60
+// Each admitted request writes two KV keys, and KV's free plan allows 1,000
+// writes a day, so the global default stays under that
+const DEFAULT_DAILY_MESSAGES_PER_IP = 10
+const DEFAULT_DAILY_REQUESTS_PER_IP = 50
+const DEFAULT_DAILY_REQUESTS = 400
+const LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60
 // An agent turn makes several requests in a row, which can trip a per-minute
 // token limit halfway through. Waiting it out beats failing the turn.
 const MAX_RATE_LIMIT_RETRIES = 2
@@ -64,6 +75,9 @@ export interface HostedLlmEnv {
   HOSTED_LLM_MODEL?: string
   HOSTED_LLM_PROVIDER_NAME?: string
   HOSTED_LLM_ALLOWED_ORIGINS?: string
+  HOSTED_LLM_DAILY_MESSAGES_PER_IP?: string
+  HOSTED_LLM_DAILY_REQUESTS_PER_IP?: string
+  HOSTED_LLM_DAILY_REQUESTS?: string
   LLM_LIMITS?: KVNamespace
 }
 
@@ -112,7 +126,7 @@ async function route(
 
   if (path === '/api/llm/status' && request.method === 'GET') {
     return json(200, {
-      available: Boolean(env.HOSTED_LLM_API_KEY),
+      available: isConfigured(env),
       model: env.HOSTED_LLM_MODEL || DEFAULT_MODEL,
       providerName: providerName(env),
       contextWindow: CONTEXT_WINDOW,
@@ -136,7 +150,10 @@ async function proxyCompletion(
   env: HostedLlmEnv,
   deps: HostedLlmDeps
 ): Promise<Response> {
-  if (!env.HOSTED_LLM_API_KEY) return error(503, 'The free tier is not set up on this site')
+  const kv = env.LLM_LIMITS
+  if (!env.HOSTED_LLM_API_KEY || !kv) {
+    return error(503, 'The free tier is not set up on this site')
+  }
 
   const text = await request.text()
   if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
@@ -153,9 +170,28 @@ async function proxyCompletion(
   const problem = await checkBody(body)
   if (problem) return problem
 
+  // Cloudflare always sets this; without it there is nothing to count against
   const ip = request.headers.get('CF-Connecting-IP')
-  if (env.LLM_LIMITS && ip && !(await withinDailyLimit(env.LLM_LIMITS, ip))) {
+  if (!ip) return error(403, 'The free tier only serves the Noodles.gl editor')
+
+  // A request that ends in a user message starts a new answer; the ones after it
+  // in the same turn end in tool results
+  const newMessage = body.messages?.at(-1)?.role === 'user'
+  let limit: DailyLimit
+  try {
+    limit = await admitDaily(kv, env, ip, newMessage)
+  } catch {
+    return error(503, 'The free tier is not available right now')
+  }
+  if (limit === 'ip') {
     return error(429, 'The free tier limit for today is used up', 'free_limit')
+  }
+  if (limit === 'global') {
+    return error(
+      429,
+      'The free tier is used up for today. It resets at midnight UTC.',
+      'free_limit'
+    )
   }
 
   // Built from named fields, so nothing the client adds reaches the provider
@@ -260,15 +296,66 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-// KV is eventually consistent, so two requests at once can both read the old
-// count. That lets a burst through by a request or two, which is fine for a cap
-// whose job is to stop a script, not to bill anyone.
-async function withinDailyLimit(kv: KVNamespace, ip: string): Promise<boolean> {
-  const key = `ip:${ip}:${new Date().toISOString().slice(0, 10)}`
-  const count = Number(await kv.get(key)) || 0
-  if (count >= DAILY_REQUESTS_PER_IP) return false
-  await kv.put(key, String(count + 1), { expirationTtl: 2 * 24 * 60 * 60 })
-  return true
+function isConfigured(env: HostedLlmEnv): boolean {
+  return Boolean(env.HOSTED_LLM_API_KEY && env.LLM_LIMITS)
+}
+
+type DailyLimit = 'ok' | 'ip' | 'global'
+
+// KV is eventually consistent (a write can take up to a minute to show in other
+// locations), so requests at once can read the same count. That lets a burst
+// through by a few requests, which is fine for caps whose job is to keep a script
+// within the provider's free quota, not to bill anyone. A KV failure throws, and
+// the caller refuses the request.
+async function admitDaily(
+  kv: KVNamespace,
+  env: HostedLlmEnv,
+  ip: string,
+  newMessage: boolean
+): Promise<DailyLimit> {
+  const day = new Date().toISOString().slice(0, 10)
+  const ipKey = `ip:${ip}:${day}`
+  const globalKey = `all:${day}`
+  const [ipValue, globalValue] = await Promise.all([kv.get(ipKey), kv.get(globalKey)])
+  const counts = parseCounts(ipValue)
+  const total = Number(globalValue) || 0
+
+  if (
+    (newMessage &&
+      counts.messages >=
+        limitFrom(env.HOSTED_LLM_DAILY_MESSAGES_PER_IP, DEFAULT_DAILY_MESSAGES_PER_IP)) ||
+    counts.requests >=
+      limitFrom(env.HOSTED_LLM_DAILY_REQUESTS_PER_IP, DEFAULT_DAILY_REQUESTS_PER_IP)
+  ) {
+    return 'ip'
+  }
+  if (total >= limitFrom(env.HOSTED_LLM_DAILY_REQUESTS, DEFAULT_DAILY_REQUESTS)) return 'global'
+
+  const next = {
+    messages: counts.messages + (newMessage ? 1 : 0),
+    requests: counts.requests + 1,
+  }
+  await Promise.all([
+    kv.put(ipKey, JSON.stringify(next), { expirationTtl: LIMIT_TTL_SECONDS }),
+    kv.put(globalKey, String(total + 1), { expirationTtl: LIMIT_TTL_SECONDS }),
+  ])
+  return 'ok'
+}
+
+function parseCounts(value: string | null): { messages: number; requests: number } {
+  try {
+    const parsed = value ? (JSON.parse(value) as { messages?: unknown; requests?: unknown }) : {}
+    return { messages: Number(parsed.messages) || 0, requests: Number(parsed.requests) || 0 }
+  } catch {
+    return { messages: 0, requests: 0 }
+  }
+}
+
+// A setting that is not a positive whole number falls back to the default
+// rather than turning the cap off
+function limitFrom(setting: string | undefined, fallback: number): number {
+  const value = Number(setting)
+  return Number.isInteger(value) && value > 0 ? value : fallback
 }
 
 function retryAfterSeconds(response: Response): number {

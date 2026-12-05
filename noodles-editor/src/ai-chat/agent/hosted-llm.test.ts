@@ -1,6 +1,6 @@
 // The hosted free tier's Pages Function, tested here because the editor is
 // where its system prompt comes from
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CORE_PROMPT_FINGERPRINT,
   FREE_MESSAGES,
@@ -13,11 +13,26 @@ import corePrompt from '../prompts/core.md?raw'
 import { getSystemPrompt } from '../system-prompt'
 
 const ORIGIN = 'https://noodles.gl'
-const ENV: HostedLlmEnv = { HOSTED_LLM_API_KEY: 'test-key' }
+const IP = '203.0.113.7'
+
+// The LLM_LIMITS namespace, emptied before each test
+const store = new Map<string, string>()
+const KV: NonNullable<HostedLlmEnv['LLM_LIMITS']> = {
+  get: async key => store.get(key) ?? null,
+  put: async (key, value) => {
+    store.set(key, value)
+  },
+}
+const ENV: HostedLlmEnv = { HOSTED_LLM_API_KEY: 'test-key', LLM_LIMITS: KV }
+
+beforeEach(() => store.clear())
 
 // Not a real Request: browsers drop an Origin header set on one, and the Pages
 // runtime passes it through. A standalone Headers keeps it.
-function completion(body: unknown, headers: Record<string, string> = { Origin: ORIGIN }) {
+function completion(
+  body: unknown,
+  headers: Record<string, string> = { Origin: ORIGIN, 'CF-Connecting-IP': IP }
+) {
   const text = typeof body === 'string' ? body : JSON.stringify(body)
   return {
     url: `${ORIGIN}/api/llm/v1/chat/completions`,
@@ -38,6 +53,21 @@ function conversation(userMessages = 1) {
     messages.push({ role: 'tool', tool_call_id: `t${i}`, content: '{}' })
   }
   return { model: 'whatever-the-client-asked', messages, max_tokens: 8192, stream: true }
+}
+
+// The first request of a turn, which ends in the user's message
+function newMessage() {
+  const body = conversation(0)
+  body.messages.push({ role: 'user', content: 'question' })
+  return body
+}
+
+async function send(times: number, request: () => Request, env: HostedLlmEnv = ENV) {
+  const statuses: number[] = []
+  for (let i = 0; i < times; i++) {
+    statuses.push((await handleHostedLlm(request(), env, deps(streamed()))).status)
+  }
+  return statuses
 }
 
 function deps(...responses: Response[]): HostedLlmDeps & { calls: RequestInit[] } {
@@ -66,7 +96,15 @@ describe('hosted LLM status', () => {
     expect(await response.json()).toMatchObject({ available: false, freeMessages: FREE_MESSAGES })
   })
 
-  it('reports the model and limits with a key', async () => {
+  it('reports the tier unavailable without the limits namespace', async () => {
+    const response = await handleHostedLlm(new Request(`${ORIGIN}/api/llm/status`), {
+      HOSTED_LLM_API_KEY: 'test-key',
+    })
+
+    expect(await response.json()).toMatchObject({ available: false })
+  })
+
+  it('reports the model and limits with a key and the limits namespace', async () => {
     const response = await handleHostedLlm(new Request(`${ORIGIN}/api/llm/status`), ENV)
 
     expect(await response.json()).toEqual({
@@ -158,27 +196,103 @@ describe('hosted LLM limits', () => {
 
     expect(response.status).toBe(413)
   })
+})
 
-  it('caps requests per IP per day when a KV namespace is bound', async () => {
-    const store = new Map<string, string>()
-    const env: HostedLlmEnv = {
-      ...ENV,
-      LLM_LIMITS: {
-        get: async key => store.get(key) ?? null,
-        put: async (key, value) => {
-          store.set(key, value)
-        },
+describe('hosted LLM daily caps', () => {
+  it('serves nothing without the limits namespace', async () => {
+    const d = deps(streamed())
+
+    const response = await handleHostedLlm(
+      completion(newMessage()),
+      { HOSTED_LLM_API_KEY: 'test-key' },
+      d
+    )
+
+    expect(response.status).toBe(503)
+    expect(d.fetch).not.toHaveBeenCalled()
+  })
+
+  it('serves nothing when the limits namespace fails', async () => {
+    const d = deps(streamed())
+    const broken = {
+      get: async () => {
+        throw new Error('KV down')
       },
-    }
-    const request = () =>
-      completion(conversation(), { Origin: ORIGIN, 'CF-Connecting-IP': '203.0.113.7' })
-
-    let last = 0
-    for (let i = 0; i < 61; i++) {
-      last = (await handleHostedLlm(request(), env, deps(streamed()))).status
+      put: async () => {},
     }
 
-    expect(last).toBe(429)
+    const response = await handleHostedLlm(
+      completion(newMessage()),
+      { ...ENV, LLM_LIMITS: broken },
+      d
+    )
+
+    expect(response.status).toBe(503)
+    expect(d.fetch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a request with no client IP to count against', async () => {
+    const response = await handleHostedLlm(
+      completion(newMessage(), { Origin: ORIGIN }),
+      ENV,
+      deps()
+    )
+
+    expect(response.status).toBe(403)
+  })
+
+  it('caps new messages per IP at 10 a day', async () => {
+    const statuses = await send(11, () => completion(newMessage()))
+
+    expect(statuses.slice(0, 10).every(status => status === 200)).toBe(true)
+    expect(statuses[10]).toBe(429)
+  })
+
+  it('still serves the rest of a turn after the last message of the day', async () => {
+    await send(10, () => completion(newMessage()))
+
+    const [followUp] = await send(1, () => completion(conversation()))
+    const [another] = await send(1, () => completion(newMessage()))
+
+    expect(followUp).toBe(200)
+    expect(another).toBe(429)
+  })
+
+  it('caps requests per IP at 50 a day, tool steps included', async () => {
+    const statuses = await send(51, () => completion(conversation()))
+
+    expect(statuses[49]).toBe(200)
+    expect(statuses[50]).toBe(429)
+  })
+
+  it('counts each IP on its own', async () => {
+    await send(10, () => completion(newMessage()))
+
+    const [other] = await send(1, () =>
+      completion(newMessage(), { Origin: ORIGIN, 'CF-Connecting-IP': '198.51.100.1' })
+    )
+
+    expect(other).toBe(200)
+  })
+
+  it('caps requests across all IPs', async () => {
+    const env = { ...ENV, HOSTED_LLM_DAILY_REQUESTS: '3' }
+    let n = 0
+    const fromNewIp = () =>
+      completion(newMessage(), { Origin: ORIGIN, 'CF-Connecting-IP': `198.51.100.${n++}` })
+
+    const statuses = await send(4, fromNewIp, env)
+
+    expect(statuses).toEqual([200, 200, 200, 429])
+  })
+
+  it('keeps the default when a cap setting is not a positive whole number', async () => {
+    const env = { ...ENV, HOSTED_LLM_DAILY_MESSAGES_PER_IP: '0' }
+
+    const statuses = await send(11, () => completion(newMessage()), env)
+
+    expect(statuses[9]).toBe(200)
+    expect(statuses[10]).toBe(429)
   })
 })
 
@@ -186,7 +300,11 @@ describe('hosted LLM cross-origin use', () => {
   // noodles.gl is on GitHub Pages, so its editor calls the Pages deployment
   const PAGES = 'https://noodles-gl.pages.dev'
   const fromNoodles = (body: unknown, extra: Record<string, string> = {}) => {
-    const request = completion(body, { Origin: 'https://noodles.gl', ...extra })
+    const request = completion(body, {
+      Origin: 'https://noodles.gl',
+      'CF-Connecting-IP': IP,
+      ...extra,
+    })
     return Object.assign(request, { url: `${PAGES}/api/llm/v1/chat/completions` })
   }
 
