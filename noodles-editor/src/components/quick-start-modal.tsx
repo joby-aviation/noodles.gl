@@ -393,7 +393,10 @@ export function QuickStartModal({
           onDrop={handleDrop}
           onClick={() => !uploadedFile && fileInputRef.current?.click()}
           onKeyDown={e => {
+            // Keys pressed on the file's own buttons bubble here; only the zone itself opens the picker
+            if (e.target !== e.currentTarget || uploadedFile) return
             if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
               fileInputRef.current?.click()
             }
           }}
