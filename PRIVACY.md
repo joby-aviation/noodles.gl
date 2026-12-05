@@ -19,6 +19,7 @@ We use Posthog to collect anonymized, aggregate analytics on site usage to help 
 ## Hosting and Third-Party Services
 
 - **Hosting:** The app is hosted via GitHub Pages; GitHub may collect standard server logs per its own privacy policy.
+- **AI assistant free tier:** Until you connect your own AI provider, the assistant's first messages go through noodles.gl to Groq, which runs the model. That includes your message and the parts of your project the assistant reads to answer it. The free tier runs on Cloudflare Pages, which may collect standard server logs per its own privacy policy. Noodles.gl does not store your messages; to enforce a daily message limit it keeps a count per IP address, which is deleted after two days. Groq handles your messages under its own privacy policy. Connecting your own provider, or running a model on your device, sends nothing through noodles.gl.
 - **Analytics provider:** We use Posthog for privacy-preserving analytics. You can opt out at any time in the application settings.
 
 ## Your Choices
