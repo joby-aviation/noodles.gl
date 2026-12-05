@@ -1,5 +1,5 @@
 import type { DocEdge, DocNode, EditorDoc, ParamValue } from '@noodles.gl/planner'
-import { DocBuilder } from '../../../editor/doc-builder'
+import { DocBuilder, type NodeSize, placeBeforeDeck } from '../../../editor/doc-builder'
 import {
   type CoordinateDetection,
   type DetectedCoordinates,
@@ -158,13 +158,22 @@ export interface ImportDocOptions {
   detection?: CoordinateDetection
   /** Size of the map the camera is fitted to. */
   mapSize?: { width: number; height: number }
+  /** The size the network draws a node at, so the new nodes clear the ones already there. */
+  nodeSize?: NodeSize
 }
 
 /**
  * The nodes and wires that read and draw an imported file: a reader, the rows a layer needs
- * (columns renamed, geometry parsed, in SQL), a layer, and the deck it draws in.
+ * (columns renamed, geometry parsed, in SQL), a layer, and the deck it draws in. They read
+ * left to right into the deck, which stays the rightmost node.
  */
-export function createImportDoc({
+export function createImportDoc(options: ImportDocOptions): ImportDoc {
+  const built = scaffold(options)
+  placeBeforeDeck(options.doc, built.nodes, built.deckId, options.nodeSize)
+  return built
+}
+
+function scaffold({
   doc,
   url,
   format,

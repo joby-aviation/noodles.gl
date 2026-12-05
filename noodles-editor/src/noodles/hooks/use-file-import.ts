@@ -38,7 +38,7 @@ interface UseFileImportOptions {
 }
 
 export function useFileImport({ getBasePosition, onImported }: UseFileImportOptions) {
-  const { fitView } = useReactFlow()
+  const { fitView, getNode } = useReactFlow()
 
   const addPipeline = useCallback(
     (
@@ -56,6 +56,12 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
         detection,
         // Fit to the surface the renderer draws to, as BoundingBoxOp does
         mapSize: getRenderSurfaceSize(),
+        nodeSize: id => {
+          const measured = getNode(id)?.measured
+          return measured?.width && measured.height
+            ? { w: measured.width, h: measured.height }
+            : undefined
+        },
       })
       store.edit(d => {
         d.nodes.push(...built.nodes)
@@ -72,7 +78,7 @@ export function useFileImport({ getBasePosition, onImported }: UseFileImportOpti
         fitView({ nodes: built.nodes.map(n => ({ id: n.id })), duration: 300, padding: 0.3 })
       })
     },
-    [fitView]
+    [fitView, getNode]
   )
 
   const importFile = useCallback(

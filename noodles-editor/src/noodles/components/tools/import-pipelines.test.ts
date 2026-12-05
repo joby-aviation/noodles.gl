@@ -242,6 +242,77 @@ describe('createImportDoc', () => {
   })
 })
 
+describe('createImportDoc layout', () => {
+  // What a new project, and so a Quick Start, opens with: a deck alone at the origin
+  const fresh: EditorDoc = {
+    ...EMPTY,
+    nodes: [{ id: 'deck', op: 'deck', name: 'deck', x: 0, y: 0, params: {} }],
+  }
+  // The center of the window, where Quick Start and the Import Data dialog put an import
+  const center = { x: 300, y: 200 }
+  const deckOf = (doc: EditorDoc) => doc.nodes.find(n => n.op === 'deck')
+  const xs = (built: { nodes: { op: string; x: number }[] }) =>
+    built.nodes.filter(n => n.op !== 'deck').map(n => n.x)
+  const ys = (built: { nodes: { op: string; y: number }[] }) =>
+    built.nodes.filter(n => n.op !== 'deck').map(n => n.y)
+  const geojson = (doc: EditorDoc, basePosition = center) =>
+    createImportDoc({ doc, url: '@/a.geojson', format: 'geojson', basePosition })
+
+  it.each<[DetectedFormat, CoordinateDetection | undefined]>([
+    ['csv', latLng],
+    ['csv', wktShapes],
+    ['geojson', undefined],
+    ['geoparquet', undefined],
+  ])('puts a new deck a column right of every node it builds (%s)', (format, detection) => {
+    const built = build(format, { detection })
+    const deck = deckOf(landed(built))
+    expect(Math.max(...xs(built)) + 350).toBe(deck?.x)
+  })
+
+  it("reads into the project's deck from the left when the base is right of it", () => {
+    const built = geojson(fresh)
+    expect(built.nodes.map(n => [n.op, n.x, n.y])).toEqual([
+      ['geojson', -650, 160],
+      ['polygon', -350, 0],
+      ['path', -350, 160],
+      ['scatter', -350, 320],
+    ])
+    expect(deckOf(fresh)).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('stacks a second import below the first, both left of the deck', () => {
+    const first = geojson(fresh)
+    const second = geojson(landed(first, fresh))
+    expect(xs(second)).toEqual(xs(first))
+    // Below the first import's lowest node, as tall as a node is assumed, and a gap
+    expect(Math.min(...ys(second))).toBe(Math.max(...ys(first)) + 180 + 80)
+  })
+
+  it('moves below a node in the way, by the size the network draws it at', () => {
+    const doc: EditorDoc = {
+      ...fresh,
+      nodes: [...fresh.nodes, { id: 'tall', op: 'code', x: -400, y: -50, params: {} }],
+    }
+    const built = createImportDoc({
+      doc,
+      url: '@/data',
+      format: 'csv',
+      basePosition: center,
+      detection: latLng,
+      nodeSize: id => (id === 'tall' ? { w: 300, h: 600 } : undefined),
+    })
+    expect(Math.min(...ys(built))).toBe(-50 + 600 + 80)
+    expect(built.nodes.find(n => n.op === 'scatter')?.x).toBe(-350)
+  })
+
+  it('keeps the base position when it already reads into the deck', () => {
+    const doc: EditorDoc = { ...EMPTY, nodes: [{ ...fresh.nodes[0], x: 2000 }] }
+    const built = geojson(doc, { x: 0, y: 0 })
+    expect(xs(built)).toEqual([0, 300, 300, 300])
+    expect(ys(built)).toEqual([0, -160, 0, 160])
+  })
+})
+
 describe('shapefile sidecars', () => {
   const files = [
     { name: 'Places.shp' },
