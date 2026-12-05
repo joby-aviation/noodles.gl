@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { getSystemPrompt } from '../system-prompt'
 import { toolDefinitions } from '../tool-definitions'
 import {
   FIND_TOOLS_NAME,
@@ -13,14 +14,45 @@ const NANO_WINDOW = 6144
 const MID_WINDOW = 32_000
 
 describe('TIER0_TOOL_NAMES', () => {
-  it('is the five always-on tools', () => {
+  it('is the seven always-on tools', () => {
     expect([...TIER0_TOOL_NAMES].sort()).toEqual([
       'apply_modifications',
       'find_tools',
+      'get_documentation',
       'get_node_info',
       'get_node_output',
+      'get_operator_schema',
       'list_nodes',
     ])
+  })
+
+  // A model calls a tool the prompt names without unlocking it first, and Groq,
+  // which runs the free tier, refuses the whole reply when that tool was not sent.
+  // When this fails, send the tool always or reach it through find_tools in the
+  // prompt instead of by name.
+  it('includes every tool the system prompt names', () => {
+    const prompt = getSystemPrompt()
+    const named = toolDefinitions
+      .map(d => d.name)
+      .filter(name => new RegExp(`\\b${name}\\b`).test(prompt))
+
+    expect(named.length).toBeGreaterThan(0)
+    for (const name of named) expect(TIER0_TOOL_NAMES, name).toContain(name)
+  })
+
+  it('unlocks the tools the system prompt sends find_tools for', () => {
+    const prompt = getSystemPrompt()
+    const queries = [...prompt.matchAll(/find_tools\(\{ query: "([^"]+)" \}\)/g)].map(m => m[1])
+    const unlocked = (query: string) =>
+      scoreTools(query)
+        .slice(0, 3)
+        .map(m => m.name)
+
+    expect(queries).toEqual(expect.arrayContaining(['examples', 'source code']))
+    expect(unlocked('examples')).toEqual(expect.arrayContaining(['list_examples', 'get_example']))
+    expect(unlocked('source code')).toEqual(
+      expect.arrayContaining(['search_code', 'get_source_code'])
+    )
   })
 
   it('references real definitions apart from the router-owned find_tools', () => {
@@ -49,15 +81,15 @@ describe('ToolRouter.getTools', () => {
 })
 
 describe('ToolRouter.findTools', () => {
-  it('unlocks get_documentation for a docs query', () => {
+  it('unlocks list_examples for an examples query', () => {
     const router = new ToolRouter(CLAUDE_WINDOW)
-    const result = router.findTools({ query: 'read the documentation' })
+    const result = router.findTools({ query: 'list the example projects' })
 
     expect(result.success).toBe(true)
     const data = result.data as { unlocked: string[] }
-    expect(data.unlocked).toContain('get_documentation')
-    expect(router.isCallable('get_documentation')).toBe(true)
-    expect(router.getTools().map(t => t.name)).toContain('get_documentation')
+    expect(data.unlocked).toContain('list_examples')
+    expect(router.isCallable('list_examples')).toBe(true)
+    expect(router.getTools().map(t => t.name)).toContain('list_examples')
   })
 
   it('unlocks search_code for a source code query', () => {
@@ -82,11 +114,11 @@ describe('ToolRouter.findTools', () => {
 
   it('returns full input schemas so the model can call immediately', () => {
     const router = new ToolRouter(CLAUDE_WINDOW)
-    const data = router.findTools({ query: 'documentation' }).data as {
+    const data = router.findTools({ query: 'search source code' }).data as {
       tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>
     }
-    const docs = data.tools.find(t => t.name === 'get_documentation')
-    expect(docs?.inputSchema.properties).toHaveProperty('query')
+    const search = data.tools.find(t => t.name === 'search_code')
+    expect(search?.inputSchema.properties).toHaveProperty('pattern')
   })
 
   it('honours the limit and caps it at 8', () => {

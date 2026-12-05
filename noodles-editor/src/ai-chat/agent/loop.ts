@@ -153,7 +153,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
 
     steps++
 
-    const turn = await streamTurn({
+    const turn = await streamTurnUnlocking(router, {
       provider,
       request: {
         system: systemPrompt,
@@ -385,12 +385,42 @@ interface StreamedTurn {
   stopReason: StopReason
 }
 
-async function streamTurn(params: {
+interface StreamTurnParams {
   provider: AgentProvider
   request: Parameters<AgentProvider['stream']>[0]
   signal?: AbortSignal
   onEvent?: (event: AgentEvent) => void
-}): Promise<StreamedTurn> {
+}
+
+// Groq's words when a reply calls a tool the request did not send
+const UNSENT_TOOL = /attempted to call tool '([^']+)' which was not in request\.tools/
+
+// The loop runs a call to a real tool it never sent (executeTool), but some
+// OpenAI-compatible servers, Groq among them, check the reply against the request
+// and refuse the whole reply instead. Then the tool is unlocked and the step asked
+// again, once, provided nothing had streamed yet, so the user never sees a reply
+// twice. The system prompt names only tools that are always sent, so this is the
+// fallback for a model that guesses a name on its own.
+async function streamTurnUnlocking(
+  router: ToolRouter,
+  params: StreamTurnParams
+): Promise<StreamedTurn> {
+  let streamed = false
+  const relay = (event: AgentEvent) => {
+    streamed = true
+    params.onEvent?.(event)
+  }
+  try {
+    return await streamTurn({ ...params, onEvent: relay })
+  } catch (error) {
+    const name = error instanceof Error ? UNSENT_TOOL.exec(error.message)?.[1] : undefined
+    if (streamed || !name || !router.unlockTool(name)) throw error
+    params.onEvent?.({ type: 'diagnostic', kind: 'unsent_tool_retried', detail: name })
+    return streamTurn({ ...params, request: { ...params.request, tools: router.getTools() } })
+  }
+}
+
+async function streamTurn(params: StreamTurnParams): Promise<StreamedTurn> {
   const { provider, request, signal, onEvent } = params
 
   const turn: StreamedTurn = {

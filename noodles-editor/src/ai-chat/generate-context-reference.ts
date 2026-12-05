@@ -70,7 +70,7 @@ function generateExamplesReference(): string {
   const lines = ['## Available Examples\n']
 
   // Show first 10 examples. Names only: every provider shares this prompt, including
-  // 4k-window local models, and list_examples returns the descriptions
+  // 4k-window local models, and the examples tool returns the descriptions
   const examplesToShow = examples.slice(0, 10)
   for (const example of examplesToShow) {
     lines.push(`- **${example.name}** (${example.id})`)
@@ -81,7 +81,7 @@ function generateExamplesReference(): string {
   }
 
   lines.push(
-    '\nUse `list_examples()` for descriptions or `get_example({ id: "example-id" })` for full project details.'
+    '\nCall `find_tools({ query: "examples" })` to read their descriptions or a whole example project.'
   )
 
   return lines.join('\n')
@@ -94,9 +94,7 @@ function generateCodeReference(): string {
 
   const lines = ['## Indexed Source Files\n']
   lines.push(files.map(f => `- ${f}`).join('\n'))
-  lines.push(
-    '\nUse `search_code({ pattern: "regex" })` to search or `get_source_code({ file: "path" })` to read.'
-  )
+  lines.push('\nCall `find_tools({ query: "source code" })` to search or read these files.')
 
   return lines.join('\n')
 }

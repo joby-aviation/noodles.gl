@@ -80,6 +80,9 @@ export type DiagnosticKind =
   | 'context_trimmed'
   // The loop refused a call identical to an earlier one
   | 'repeated_tool_call'
+  // The provider refused a call to a tool the request did not send, so the loop
+  // unlocked it and asked again
+  | 'unsent_tool_retried'
   // The reply announced an edit that no tool call backs up
   | 'unverified_edit_claim'
 
