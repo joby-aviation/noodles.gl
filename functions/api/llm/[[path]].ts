@@ -58,10 +58,16 @@ const LIMIT_TTL_SECONDS = 2 * 24 * 60 * 60
 // Messages remembered per IP, so a refused reply asked again still counts once
 // when other tabs or people on the same IP sent messages in between
 const RECENT_MESSAGES = 8
-// An agent turn makes several requests in a row, which can trip a per-minute
-// token limit halfway through. Waiting it out beats failing the turn.
-const MAX_RATE_LIMIT_RETRIES = 2
-const MAX_RETRY_WAIT_SECONDS = 15
+// An agent turn makes several requests in a row, and Groq's free plan allows 8K
+// tokens a minute while each step resends the whole conversation, so a turn of
+// more than two or three steps reaches the limit partway through. Waiting it out
+// beats failing the turn; the editor says why the reply is slow. A Retry-After
+// past a minute is a daily limit, passed on as busy.
+const MAX_RATE_LIMIT_RETRIES = 4
+const MAX_RETRY_WAIT_SECONDS = 60
+const MAX_TOTAL_WAIT_SECONDS = 90
+// When the provider gives no Retry-After
+const DEFAULT_RETRY_WAIT_SECONDS = 15
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1'
 const DEFAULT_MODEL = 'openai/gpt-oss-120b'
@@ -211,6 +217,7 @@ async function proxyCompletion(
   })
   const baseUrl = (env.HOSTED_LLM_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '')
 
+  let waited = 0
   for (let attempt = 0; ; attempt++) {
     let upstream: Response
     try {
@@ -229,9 +236,14 @@ async function proxyCompletion(
 
     if (upstream.status === 429) {
       const wait = retryAfterSeconds(upstream)
-      if (attempt < MAX_RATE_LIMIT_RETRIES && wait <= MAX_RETRY_WAIT_SECONDS) {
+      if (
+        attempt < MAX_RATE_LIMIT_RETRIES &&
+        wait <= MAX_RETRY_WAIT_SECONDS &&
+        waited + wait <= MAX_TOTAL_WAIT_SECONDS
+      ) {
         await upstream.body?.cancel()
         await deps.sleep(wait * 1000)
+        waited += wait
         continue
       }
       return error(429, 'The free tier is busy right now', 'busy')
@@ -392,7 +404,7 @@ function limitFrom(setting: string | undefined, fallback: number): number {
 function retryAfterSeconds(response: Response): number {
   const header = response.headers.get('Retry-After')
   const seconds = header ? Number(header) : Number.NaN
-  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : MAX_RETRY_WAIT_SECONDS
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : DEFAULT_RETRY_WAIT_SECONDS
 }
 
 async function upstreamMessage(response: Response): Promise<string> {

@@ -136,6 +136,43 @@ describe('ChatPanel on the free tier', () => {
     expect(sendSpy.mock.calls[0][0].message).toBe('Show pickups as a heatmap')
   })
 
+  it("recommends the user's own model after the first free reply", async () => {
+    const track = vi.spyOn(analytics, 'track')
+    vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.', toolCalls: [] })
+    renderPanel()
+    await vi.waitFor(() => expect(screen.getByPlaceholderText('Ask for help...')).toBeTruthy())
+    expect(screen.queryByText(/highly recommend adding your own/)).toBeNull()
+
+    await send('Make the arcs red')
+
+    await vi.waitFor(() =>
+      expect(
+        screen.getByText('The free model is limited, and we highly recommend adding your own.')
+      ).toBeTruthy()
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add your own model' }))
+    expect(screen.getByText('Connect an AI provider')).toBeTruthy()
+    expect(track).toHaveBeenCalledWith('hosted_tier_setup_opened', {
+      messagesLeft: 1,
+      source: 'nudge',
+    })
+  })
+
+  it('says why a free-tier reply is slow while it waits on the provider', async () => {
+    vi.spyOn(AgentSession.prototype, 'send').mockReturnValue(new Promise(() => {}))
+    renderPanel()
+    await vi.waitFor(() => expect(screen.getByPlaceholderText('Ask for help...')).toBeTruthy())
+
+    await send('Make the arcs red')
+    expect(screen.queryByText(/only a few requests a minute/)).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000)
+    })
+
+    expect(screen.getByText(/only a few requests a minute/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add your own model' })).toBeTruthy()
+  })
+
   it('keeps the conversation after the last free message and offers setup', async () => {
     useHostedUsageStore.setState({ used: 1 })
     vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.', toolCalls: [] })

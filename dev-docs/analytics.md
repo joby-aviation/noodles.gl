@@ -196,7 +196,7 @@ When a CSV or JSON table is imported, the editor looks for coordinate columns so
 | `agent_prompt_copied` | `agent` (`claude_code`, `other`), `source` (`assistant_onboarding`), `withRequest` (whether the prompt carried the user's question; never its text) | assistant-onboarding.tsx |
 | `acp_bridge_saved` | - | settings-dialog.tsx |
 | `acp_bridge_cleared` | - | settings-dialog.tsx |
-| `hosted_tier_setup_opened` | `messagesLeft` | chat-panel.tsx |
+| `hosted_tier_setup_opened` | `messagesLeft`, `source` (`banner`, `nudge` after the first free reply, `slow_reply` while a reply waits on the provider's limit, `send` when sending with no free messages left) | chat-panel.tsx |
 | `hosted_tier_limit_reached` | `reason` (`free_limit`, `busy`) | chat-panel.tsx |
 | `webllm_model_selected` | `model` (a public WebLLM model id), `source` (`assistant_onboarding`, absent from Settings), `cached` (onboarding only: how much of the model this browser already had, `none`, `partial` or `all`) | assistant-onboarding.tsx, settings-dialog.tsx |
 | `key_prompt_answered` | `key` (`mapbox`, `googleMaps`, `cesium`), `kind` (`choose`, `overridden`, `rejected`), `source` (`project`, `browser`, `env`) | key-prompts.tsx |

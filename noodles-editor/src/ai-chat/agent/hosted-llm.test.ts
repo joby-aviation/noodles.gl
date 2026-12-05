@@ -421,12 +421,34 @@ describe('hosted LLM forwarding', () => {
 
   it('gives up when the provider stays rate limited', async () => {
     const limited = () => new Response('{}', { status: 429, headers: { 'Retry-After': '1' } })
-    const d = deps(limited(), limited(), limited())
+    const d = deps(limited(), limited(), limited(), limited(), limited())
 
     const response = await handleHostedLlm(completion(conversation()), ENV, d)
 
     expect(response.status).toBe(429)
     expect((await response.json()).error.code).toBe('busy')
+    expect(d.sleep).toHaveBeenCalledTimes(4)
+  })
+
+  // Groq's free plan allows 8K tokens a minute, which a turn of a few steps uses up
+  it('waits up to a minute for the per-minute token limit', async () => {
+    const limited = () => new Response('{}', { status: 429, headers: { 'Retry-After': '45' } })
+    const d = deps(limited(), streamed())
+
+    const response = await handleHostedLlm(completion(conversation()), ENV, d)
+
+    expect(response.status).toBe(200)
+    expect(d.sleep).toHaveBeenCalledWith(45_000)
+  })
+
+  it('stops waiting after 90 seconds in all', async () => {
+    const limited = () => new Response('{}', { status: 429, headers: { 'Retry-After': '50' } })
+    const d = deps(limited(), limited())
+
+    const response = await handleHostedLlm(completion(conversation()), ENV, d)
+
+    expect(response.status).toBe(429)
+    expect(d.sleep).toHaveBeenCalledTimes(1)
   })
 
   it('does not wait out a daily limit', async () => {

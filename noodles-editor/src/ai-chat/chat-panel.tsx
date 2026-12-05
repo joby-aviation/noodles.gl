@@ -266,6 +266,18 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     setNoticeDismissed(true)
   }
 
+  // A free-tier reply waits out the provider's per-minute limit in the proxy,
+  // which looks like a hang unless the panel says so
+  const [hostedSlow, setHostedSlow] = useState(false)
+  useEffect(() => {
+    if (!loading || !onHostedTier) return
+    const timer = setTimeout(() => setHostedSlow(true), HOSTED_SLOW_REPLY_MS)
+    return () => {
+      clearTimeout(timer)
+      setHostedSlow(false)
+    }
+  }, [loading, onHostedTier])
+
   // Only on-device replies get the in-reply nudge, and only once one has run long
   useEffect(() => {
     if (!loading || !onDevice) return
@@ -561,9 +573,9 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
-  const openSetup = () => {
+  const openSetup = (source: HostedSetupSource) => {
     setShowSetup(true)
-    analytics.track('hosted_tier_setup_opened', { messagesLeft: hostedLeft })
+    analytics.track('hosted_tier_setup_opened', { messagesLeft: hostedLeft, source })
   }
 
   const handleSend = () => sendMessage(input)
@@ -571,7 +583,7 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
   const sendMessage = async (text: string, source: 'typed' | 'quick_start' = 'typed') => {
     if (!text.trim() || !session) return
     if (hostedSpent) {
-      openSetup()
+      openSetup('send')
       return
     }
     // Refused while a turn runs or stops, or a proposal waits
@@ -1165,7 +1177,11 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
               ? 'Free messages used.'
               : `Free tier on ${hostedStatus.providerName}: ${hostedLeft} of ${hostedStatus.freeMessages} messages left.`}
           </span>{' '}
-          <button type="button" className={styles.hostedBannerLink} onClick={openSetup}>
+          <button
+            type="button"
+            className={styles.hostedBannerLink}
+            onClick={() => openSetup('banner')}
+          >
             {hostedSpent ? 'Connect a provider' : 'Use your own model'}
           </button>
         </div>
@@ -1203,6 +1219,14 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
           </div>
         ))}
 
+        {onHostedTier && !hostedSpent && hostedUsed > 0 && messages.length > 0 && !loading && (
+          <HostedNote
+            text="The free model is limited, and we highly recommend adding your own."
+            action="Add your own model"
+            onAction={() => openSetup('nudge')}
+          />
+        )}
+
         {loading && (
           <div className={`${styles.chatMessage} ${styles.chatMessageAssistant}`}>
             <div className={styles.chatMessageRole}>Assistant</div>
@@ -1224,6 +1248,13 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
                   <span />
                   <span />
                 </div>
+              )}
+              {hostedSlow && (
+                <HostedNote
+                  text="The free model allows only a few requests a minute, so this reply can take a minute. Your own model answers faster."
+                  action="Add your own model"
+                  onAction={() => openSetup('slow_reply')}
+                />
               )}
               {slowReply && (
                 <OnDeviceNotice
@@ -1496,6 +1527,27 @@ function formatTokens(count: number): string {
 
 // The draft in the input, usually the quick start request, shown while
 // onboarding covers the input so it does not look lost
+// Where the free tier's setup was opened from, for hosted_tier_setup_opened
+type HostedSetupSource = 'banner' | 'nudge' | 'slow_reply' | 'send'
+
+// How long a free-tier reply runs before the panel says it is waiting on the
+// provider's per-minute limit
+const HOSTED_SLOW_REPLY_MS = 8_000
+
+// A note recommending the user's own model over the free tier
+const HostedNote: FC<{ text: string; action: string; onAction: () => void }> = ({
+  text,
+  action,
+  onAction,
+}) => (
+  <div className={styles.hostedNote} role="note">
+    <span>{text}</span>
+    <button type="button" className={styles.hostedBannerLink} onClick={onAction}>
+      {action}
+    </button>
+  </div>
+)
+
 const PendingRequest: FC<{ text: string }> = ({ text }) => (
   <section className={styles.pendingRequest} aria-label="Your request">
     <div className={styles.pendingRequestLabel}>Your request</div>

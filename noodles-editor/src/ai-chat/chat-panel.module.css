@@ -926,3 +926,21 @@
 .hostedBannerLink:hover {
   background: #2563eb;
 }
+
+.hostedNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(74, 158, 255, 0.25);
+  border-radius: 6px;
+  background: rgba(74, 158, 255, 0.08);
+  color: #b8cde6;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.hostedNote > span {
+  flex: 1;
+}
