@@ -30,7 +30,9 @@ export interface HostedStatus {
   freeMessages: number
 }
 
-export type HostedFailure = 'free_limit' | 'busy' | 'other'
+// free_limit: this user's daily messages are used up. shared_limit: the cap across
+// everyone is, so it says nothing about this user and resets tomorrow
+export type HostedFailure = 'free_limit' | 'shared_limit' | 'busy' | 'other'
 
 export class HostedTierError extends Error {
   readonly failure: HostedFailure
@@ -175,6 +177,7 @@ async function toHostedError(response: Response): Promise<HostedTierError> {
   } catch {
     // Not JSON; the status is all there is
   }
-  const failure: HostedFailure = code === 'free_limit' || code === 'busy' ? code : 'other'
+  const failure: HostedFailure =
+    code === 'free_limit' || code === 'shared_limit' || code === 'busy' ? code : 'other'
   return new HostedTierError(failure, message)
 }

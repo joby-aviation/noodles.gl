@@ -311,8 +311,10 @@ It only serves the assistant, and only for a first taste:
 - Browser requests from the deployment's own host or `HOSTED_LLM_ALLOWED_ORIGINS`
   only (default `https://noodles.gl`), a 256 KB body cap, 80 messages, 64 tools, 1024 output tokens, and
   the model set by the Function. The upstream body is rebuilt from named fields.
-- A per-minute 429 from the provider is waited out (up to 15 s, twice), because one
-  agent turn makes several requests in a row. A longer `Retry-After` is a daily limit
+- A per-minute 429 from the provider is waited out (up to 60 s at a time and 90 s
+  per request), because one agent turn makes several requests in a row and Groq's
+  free plan allows 8K tokens a minute, which a turn of three or four steps uses up.
+  The chat says why after a few seconds. A longer `Retry-After` is a daily limit
   and is passed on as `429 busy`.
 - Daily caps in a KV namespace bound as `LLM_LIMITS`, by UTC day: 10 new messages
   and 50 requests per IP (a request is a new message when it ends in a `user`
@@ -325,7 +327,10 @@ It only serves the assistant, and only for a first taste:
   cap. Keys hold the IP and the day's counts and expire after two days.
 
 Errors use the `{error: {message, code}}` shape `describeFailure` reads; `code` is
-`free_limit` or `busy` where the client needs to tell those apart.
+`free_limit` (this IP's messages), `shared_limit` (the cap across all IPs, which
+the editor does not hold against the user) or `busy` where the client needs to tell
+those apart. The chat says the tier is shared, since its limits are mostly other
+people's use.
 
 noodles.gl itself is served by GitHub Pages (`deploy-docs.yml`), where Functions do
 not run; Cloudflare Pages serves `noodles-gl.pages.dev` and the PR previews. So the
