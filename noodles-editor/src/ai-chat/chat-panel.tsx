@@ -42,6 +42,7 @@ import type { AgentProvider, AgentUsage, DownloadProgress, ProviderId } from './
 import { webSearchConfigFor } from './agent/web-search'
 import styles from './chat-panel.module.css'
 import { AssistantOnboarding } from './components/assistant-onboarding'
+import { ModelDownloadStatus } from './components/model-download-status'
 import { loadConversation, saveConversation } from './conversation-history'
 import { ConversationHistoryPanel } from './conversation-history-panel'
 import { globalContextManager } from './global-context-manager'
@@ -810,11 +811,23 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     return (
       <div className={styles.chatPanel}>
         <div className={styles.chatPanelLoading}>
-          <div className={styles.spinner} />
-          <p>
-            {downloadProgress ? 'Downloading the model…' : contextProgress || 'Loading context…'}
-          </p>
-          {downloadProgress && (
+          {providerId === 'webllm' && downloadProgress?.phase ? (
+            <ModelDownloadStatus
+              progress={downloadProgress}
+              model={WEBLLM_MODELS.find(option => option.id === model)}
+              onHide={handleClose}
+            />
+          ) : (
+            <>
+              <div className={styles.spinner} />
+              <p>
+                {downloadProgress
+                  ? 'Downloading the model…'
+                  : contextProgress || 'Loading context…'}
+              </p>
+            </>
+          )}
+          {downloadProgress && !downloadProgress.phase && (
             <>
               <progress
                 className={styles.downloadProgress}
