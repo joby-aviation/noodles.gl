@@ -10,8 +10,8 @@ import type { CustomEndpointConfig, ProviderPreference } from '../noodles/keys-s
 import { useKeysStore } from '../noodles/keys-store'
 import { useOpenRouterConnect } from '../noodles/use-openrouter-connect'
 import { analytics } from '../utils/analytics'
-import { nudgeFeedback } from '../utils/feedback'
 import { debugAiChat } from '../utils/debug'
+import { nudgeFeedback } from '../utils/feedback'
 import { AcpSession, type ModelChoice } from './agent/acp/session'
 import { getAgentModelStore, useAgentModelStore } from './agent/model-store'
 import { createProvider, resolveProviderModel } from './agent/provider-factory'
@@ -512,9 +512,13 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
   // the input again, but what is sent from there is typed.
   const quickStartRequestRef = useRef<string | undefined>(undefined)
   const countedQuickStartRef = useRef<string | undefined>(undefined)
+  // The request last put in the input. State rather than a ref, so the auto-send
+  // below waits for the render where the input holds it.
+  const [placedRequest, setPlacedRequest] = useState<string | undefined>(undefined)
   useEffect(() => {
     if (initialMessage && isVisible && messages.length === 0) {
       setInput(initialMessage)
+      setPlacedRequest(initialMessage)
       if (countedQuickStartRef.current !== initialMessage) {
         quickStartRequestRef.current = initialMessage
       }
@@ -540,10 +544,13 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
   // The quick start already asked: send it as soon as there is a model to answer,
   // rather than leave it waiting in the box. The draft rather than initialMessage,
   // since the user may have edited or cleared it. Once per request, so clearing
-  // the conversation does not ask it again.
+  // the conversation does not ask it again. Not before the request is in the
+  // input: a session already up (the free tier, say) would otherwise read the
+  // empty draft of the render that placed it and give up without sending.
   const autoSentRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!initialMessage || autoSentRef.current === initialMessage) return
+    if (placedRequest !== initialMessage) return
     if (!session || shouldShowOnboarding || messages.length > 0 || loading) return
     autoSentRef.current = initialMessage
     if (pendingRequest) sendMessage(pendingRequest, 'quick_start')

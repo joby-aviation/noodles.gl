@@ -117,6 +117,25 @@ describe('ChatPanel on the free tier', () => {
     })
   })
 
+  // In the editor the panel is often up before the Quick Start dialog hands it a
+  // request, so the free tier is already connected when the request arrives
+  it('sends a quick start question that arrives after the session is up', async () => {
+    const sendSpy = vi
+      .spyOn(AgentSession.prototype, 'send')
+      .mockResolvedValue({ message: 'Here is a heatmap.', toolCalls: [] })
+    const { rerender } = renderPanel()
+    await vi.waitFor(() => expect(screen.getByText(/2 of 2 messages left/)).toBeTruthy())
+
+    rerender(
+      <ReactFlowProvider>
+        <ChatPanel onClose={() => {}} isVisible initialMessage="Show pickups as a heatmap" />
+      </ReactFlowProvider>
+    )
+
+    await vi.waitFor(() => expect(sendSpy).toHaveBeenCalledOnce())
+    expect(sendSpy.mock.calls[0][0].message).toBe('Show pickups as a heatmap')
+  })
+
   it('keeps the conversation after the last free message and offers setup', async () => {
     useHostedUsageStore.setState({ used: 1 })
     vi.spyOn(AgentSession.prototype, 'send').mockResolvedValue({ message: 'Done.', toolCalls: [] })
