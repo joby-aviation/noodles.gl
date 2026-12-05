@@ -568,10 +568,12 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
     if (pendingRequest) sendMessage(pendingRequest, 'quick_start')
   })
 
-  // Auto-scroll to bottom
+  // Scroll to the bottom when a message, the reply in progress or the free tier's
+  // slow-reply note appears, so a note below the fold is seen
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these say when to scroll; the effect reads none of them
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [])
+    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
+  }, [messages.length, loading, hostedSlow])
 
   const openSetup = (source: HostedSetupSource) => {
     setShowSetup(true)

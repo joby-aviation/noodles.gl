@@ -165,11 +165,14 @@ describe('ChatPanel on the free tier', () => {
 
     await send('Make the arcs red')
     expect(screen.queryByText(/only a few requests a minute/)).toBeNull()
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8_000)
     })
 
     expect(screen.getByText(/only a few requests a minute/)).toBeTruthy()
+    // The note can land below the fold of a long conversation
+    expect(scroll).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Add your own model' })).toBeTruthy()
   })
 
