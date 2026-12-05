@@ -81,7 +81,7 @@ import { TimelinePanel } from './timeline/components/TimelinePanel'
 import { getTimelineStore, useTimelineStore } from './timeline/timeline-store'
 import { debugRender } from './utils/debug'
 import setRef from './utils/set-ref'
-import { useWebGLUnavailable } from './utils/webgl-status'
+import { reportIfWebGLContextError, useWebGLUnavailable } from './utils/webgl-status'
 import { workerSetTimeout } from './utils/worker-timer'
 
 function useSequenceLength() {
@@ -423,6 +423,7 @@ export default function TimelineEditor() {
     onZoomStart: visualizationOnZoomStart,
     onRotateStart: visualizationOnRotateStart,
     onPitchStart: visualizationOnPitchStart,
+    onError: visualizationOnError,
     ...basemapProps
   } = visualization.mapProps ?? {}
   const mapProps: MapProps = {
@@ -450,6 +451,13 @@ export default function TimelineEditor() {
     keyboard: canNavigate,
     touchZoomRotate: canNavigate,
     touchPitch: canNavigate,
+    // react-map-gl catches MapLibre's constructor error and passes it here, so it never
+    // reaches the global handlers. Without a callback it would only log the error.
+    onError: event => {
+      if (reportIfWebGLContextError(event.error)) return
+      if (visualizationOnError) visualizationOnError(event)
+      else console.error(event.error)
+    },
     onMoveStart: event => {
       visualizationOnMoveStart?.(event)
       beginCameraGesture()

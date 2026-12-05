@@ -8,8 +8,7 @@ import { keyboardManager } from './noodles/utils/keyboard-manager'
 import reportWebVitals from './reportWebVitals'
 import { analytics, isIgnoredErrorMessage } from './utils/analytics'
 import { installStaleChunkHandler } from './utils/stale-chunk'
-import { webglStatus } from './utils/webgl-status'
-import { isWebGLContextError } from './utils/webgl-support'
+import { reportIfWebGLContextError } from './utils/webgl-status'
 
 // Initialize analytics
 analytics.initialize()
@@ -28,18 +27,16 @@ window.addEventListener('error', e => {
     return
   }
   // A browser without WebGL: the map area shows a message, so this is not a crash
-  if (isWebGLContextError(e.error ?? e.message)) {
+  if (reportIfWebGLContextError(e.error ?? e.message)) {
     e.preventDefault()
-    webglStatus.reportContextError()
     return
   }
   console.error('[Noodles] uncaught error:', e.error ?? e.message)
 })
 window.addEventListener('unhandledrejection', e => {
   // deck.gl creates its WebGL device asynchronously, so a failed context is a rejection
-  if (isWebGLContextError(e.reason)) {
+  if (reportIfWebGLContextError(e.reason)) {
     e.preventDefault()
-    webglStatus.reportContextError()
     return
   }
   console.error('[Noodles] unhandled rejection:', e.reason)
@@ -51,11 +48,8 @@ keyboardManager.init()
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement, {
   // Called when React catches an error in an Error Boundary
   onCaughtError: (error, errorInfo) => {
-    // MapLibre throws from its constructor when it cannot create a WebGL context
-    if (isWebGLContextError(error)) {
-      webglStatus.reportContextError()
-      return
-    }
+    // A WebGL context failure thrown while rendering the map
+    if (reportIfWebGLContextError(error)) return
     console.error('[Noodles] React caught error:', error, errorInfo.componentStack)
     analytics.captureException(error, {
       source: 'react_error_boundary',

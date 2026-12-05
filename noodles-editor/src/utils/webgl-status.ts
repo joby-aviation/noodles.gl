@@ -1,10 +1,10 @@
 // Whether the map can draw in this browser. The editor reads it before mounting deck.gl or
 // MapLibre, so a browser without WebGL 2 shows a message instead of failing to create a
 // context. A context that fails anyway (the probe passed but deck or MapLibre could not get
-// one) is reported here by the global error handlers in index.tsx.
+// one) is reported here by the global error handlers in index.tsx and the map's onError.
 import { useSyncExternalStore } from 'react'
 import { analytics } from './analytics'
-import { probeWebGL2 } from './webgl-support'
+import { isWebGLContextError, probeWebGL2 } from './webgl-support'
 
 // `probe`: the up-front check found no WebGL 2. `context_error`: deck or MapLibre failed to
 // create its context after the check passed.
@@ -57,6 +57,17 @@ export function createWebGLStatus({
 export type WebGLStatus = ReturnType<typeof createWebGLStatus>
 
 export const webglStatus = createWebGLStatus()
+
+// Switches the map area to the WebGL message when `error` is a failed context. Returns
+// whether it was, so callers skip their usual error logging.
+export function reportIfWebGLContextError(
+  error: unknown,
+  status: WebGLStatus = webglStatus
+): boolean {
+  if (!isWebGLContextError(error)) return false
+  status.reportContextError()
+  return true
+}
 
 export function useWebGLUnavailable(status: WebGLStatus = webglStatus) {
   return useSyncExternalStore(status.subscribe, status.getUnavailable)

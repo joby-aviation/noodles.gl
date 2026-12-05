@@ -2,14 +2,15 @@
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 24px;
   overflow: auto;
   background-color: var(--color-bg-base, #1a1a1a);
 }
 
 .card {
+  /* Auto margins center the card, and drop to 0 when it is taller than the pane so its top
+     stays scrollable */
+  margin: auto;
   max-width: 440px;
   padding: 20px 24px;
   border-radius: 8px;
