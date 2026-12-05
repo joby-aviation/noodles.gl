@@ -81,6 +81,8 @@ For tables of points, the importer looks for latitude and longitude columns (`la
 4. **Animate**: [Add keyframes](./animation-and-rendering.md) on the timeline
 5. **Export**: Save an image or render a video from the **Export** button
 
+A new project is kept in your browser's storage as soon as it has something in it, under a name like `untitled`, and the bar at the top says "Saved in this browser". It is listed under **Projects** and reopens by its address. To keep a copy outside the browser, use **File → Save As** to put it in a folder, or **File → Download** for a zip.
+
 [Introduction to Workflows](./workflows-intro.md#building-your-first-workflow) walks through these steps.
 
 ## Try the NYC Taxis Example
