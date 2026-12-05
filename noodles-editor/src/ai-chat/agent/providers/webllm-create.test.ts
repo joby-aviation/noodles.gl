@@ -101,6 +101,21 @@ describe('createWebLLMProvider', () => {
     )
   })
 
+  it('reports no download when the worker cannot start', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new DOMException('Refused by the content security policy', 'SecurityError')
+        }
+      }
+    )
+
+    await expect(createWebLLMProvider({})).rejects.toThrow('content security policy')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(analytics.track).not.toHaveBeenCalled()
+  })
+
   it('reports nothing for a model the browser already has', async () => {
     vi.mocked(cachedDownload).mockResolvedValueOnce({ cachedMb: 2390, totalMb: 2390 })
 

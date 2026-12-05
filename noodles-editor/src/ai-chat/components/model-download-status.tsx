@@ -17,6 +17,13 @@ export function ModelDownloadStatus({ progress, model, onHide }: ModelDownloadSt
   const resumedMb = progress.resumedMb ?? 0
   const totalMb = progress.totalMb ?? 0
 
+  // The GPU step can still take a minute, and this view has no other way out
+  const hide = (
+    <button type="button" className={styles.downloadHide} onClick={onHide}>
+      Hide panel
+    </button>
+  )
+
   if (progress.phase === 'gpu') {
     return (
       <div className={styles.downloadStatus}>
@@ -31,6 +38,7 @@ export function ModelDownloadStatus({ progress, model, onHide }: ModelDownloadSt
           The download is done and saved in this browser. This last step takes a few seconds to a
           minute.
         </p>
+        {hide}
       </div>
     )
   }
@@ -65,9 +73,7 @@ export function ModelDownloadStatus({ progress, model, onHide }: ModelDownloadSt
         going. It is saved in this browser, so it happens once, and a reload picks up where it
         stopped.
       </p>
-      <button type="button" className={styles.downloadHide} onClick={onHide}>
-        Hide panel
-      </button>
+      {hide}
     </div>
   )
 }

@@ -242,12 +242,14 @@ export async function createWebLLMProvider(options: {
     cached?.totalMb ?? WEBLLM_MODELS.find(option => option.id === model)?.downloadMb ?? 0
   const resumedMb = cached?.cachedMb ?? 0
   const tracker = new WebLLMLoadTracker(sizeMb, resumedMb)
-  const report =
-    sizeMb > 0 && resumedMb < sizeMb ? new WebLLMDownloadReport({ model, sizeMb, resumedMb }) : null
 
+  // Before the report starts: a worker the page's CSP refuses is a load that
+  // never began, and a started report with no finish would count it abandoned
   const worker = new Worker(new URL('./webllm-worker.ts', import.meta.url), {
     type: 'module',
   })
+  const report =
+    sizeMb > 0 && resumedMb < sizeMb ? new WebLLMDownloadReport({ model, sizeMb, resumedMb }) : null
   debugAiChat('[webllm] loading %s, %d of %d MB cached', model, resumedMb, sizeMb)
 
   try {

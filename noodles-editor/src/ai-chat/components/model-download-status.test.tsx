@@ -56,10 +56,13 @@ describe('ModelDownloadStatus', () => {
   })
 
   it('shows the GPU copy as its own step once the download is done', () => {
-    renderStatus({ phase: 'gpu', loaded: 0.3 })
+    const onHide = renderStatus({ phase: 'gpu', loaded: 0.3 })
 
     expect(screen.getByText('Loading Qwen3.5 4B onto your GPU')).toBeTruthy()
     expect(screen.getByRole('progressbar', { name: 'Loading onto the GPU' })).toBeTruthy()
     expect(screen.queryByText(/left/)).toBeNull()
+    // Still a way out while the copy runs
+    fireEvent.click(screen.getByRole('button', { name: 'Hide panel' }))
+    expect(onHide).toHaveBeenCalledOnce()
   })
 })
