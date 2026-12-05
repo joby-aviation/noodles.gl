@@ -1,8 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { OpenRouterConnect } from '../../noodles/use-openrouter-connect'
 import { analytics } from '../../utils/analytics'
 import { useAgentModelStore } from '../agent/model-store'
 import { formatGb, WEBLLM_MODELS } from '../agent/providers/webllm'
+import {
+  ASSUMED_MBPS,
+  type CachedDownload,
+  cachedDownload,
+  estimateDownloadSeconds,
+  formatDuration,
+} from '../agent/providers/webllm-download'
 import { buildAgentPrompt, type CodingAgent } from './agent-prompts'
 import styles from './assistant-onboarding.module.css'
 
@@ -15,6 +22,35 @@ const LOCAL_MODELS = (['quality', 'fast'] as const).flatMap(tier =>
     name: model.label.replace(/^Local \w+: /, ''),
   }))
 )
+
+// What choosing the model costs from here: the whole download, the rest of one a
+// reload interrupted, or nothing
+export function localModelCost(downloadMb: number, cached: CachedDownload | null): string {
+  if (!cached) {
+    return `${formatDuration(estimateDownloadSeconds(downloadMb))} at ${ASSUMED_MBPS} Mbps`
+  }
+  if (cached.cachedMb >= cached.totalMb) return 'Downloaded'
+  return `${(cached.cachedMb / 1000).toFixed(1)} GB saved, resumes`
+}
+
+// Asks the browser's cache once per mount: a model downloaded in an earlier
+// visit, or half downloaded before a reload, should say so before it is chosen
+function useCachedLocalModels(enabled: boolean) {
+  const [cached, setCached] = useState<Record<string, CachedDownload | null>>({})
+  useEffect(() => {
+    if (!enabled) return
+    let current = true
+    Promise.all(
+      LOCAL_MODELS.map(async model => [model.id, await cachedDownload(model.id)] as const)
+    ).then(entries => {
+      if (current) setCached(Object.fromEntries(entries))
+    })
+    return () => {
+      current = false
+    }
+  }, [enabled])
+  return cached
+}
 
 interface AssistantOnboardingProps {
   connect: Pick<OpenRouterConnect, 'status' | 'error' | 'blockedUrl' | 'connect' | 'retryPopup'>
@@ -35,6 +71,7 @@ export function AssistantOnboarding({
 }: AssistantOnboardingProps) {
   const request = draft?.trim() || undefined
   const setModel = useAgentModelStore(state => state.setModel)
+  const cachedModels = useCachedLocalModels(webgpuReady)
   const [promptCopy, setPromptCopy] = useState<{
     agent: CodingAgent
     status: 'copied' | 'failed'
@@ -44,7 +81,12 @@ export function AssistantOnboarding({
   // it and starts the download the button names
   const chooseLocalModel = (model: string) => {
     setModel('webllm', model)
-    analytics.track('webllm_model_selected', { model, source: 'assistant_onboarding' })
+    const cached = cachedModels[model]
+    analytics.track('webllm_model_selected', {
+      model,
+      source: 'assistant_onboarding',
+      cached: !cached ? 'none' : cached.cachedMb >= cached.totalMb ? 'all' : 'partial',
+    })
   }
 
   const copyPrompt = async (agent: CodingAgent) => {
@@ -103,7 +145,8 @@ export function AssistantOnboarding({
           <div className={styles.card}>
             <h4 className={styles.cardTitle}>Local model</h4>
             <p className={styles.cardDescription}>
-              Runs on your GPU and nothing leaves the browser. Slower than hosted models.
+              Runs on your GPU and nothing leaves the browser. Slower than hosted models. A one-time
+              download, saved in this browser; you can keep building while it loads.
             </p>
             <div className={styles.modelButtons}>
               {LOCAL_MODELS.map(model => (
@@ -116,6 +159,9 @@ export function AssistantOnboarding({
                   <span className={styles.modelTier}>{model.tierLabel}</span>
                   <span className={styles.modelMeta}>
                     {model.name}, {formatGb(model.downloadMb)}
+                  </span>
+                  <span className={styles.modelMeta}>
+                    {localModelCost(model.downloadMb, cachedModels[model.id] ?? null)}
                   </span>
                 </button>
               ))}

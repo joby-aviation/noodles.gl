@@ -132,16 +132,65 @@ describe('AssistantOnboarding local model card', () => {
     expect(analytics.track).toHaveBeenCalledWith('webllm_model_selected', {
       model: 'Qwen3.5-2B-q4f16_1-MLC',
       source: 'assistant_onboarding',
+      cached: 'none',
     })
   })
 
-  it('names the download size on each choice', () => {
+  it('names the download size and a time on each choice', () => {
     renderOnboarding(null, true)
 
-    expect(screen.getByRole('button', { name: /^Quality/ }).textContent).toContain('2.4 GB')
+    const quality = screen.getByRole('button', { name: /^Quality/ }).textContent
+    expect(quality).toContain('2.4 GB')
+    // 2.39 GB at 50 Mbps
+    expect(quality).toContain('about 6 min at 50 Mbps')
     expect(screen.getByRole('button', { name: /^Fast/ }).textContent).toContain('1.1 GB')
   })
+
+  it('says which models this browser already has, in whole or in part', async () => {
+    // The 4B is half there after an interrupted download, the 2B complete
+    stubModelCache({
+      'Qwen3.5-4B-q4f16_1-MLC': { shards: 10, cached: 5 },
+      'Qwen3.5-2B-q4f16_1-MLC': { shards: 4, cached: 4 },
+    })
+    renderOnboarding(null, true)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(screen.getByRole('button', { name: /^Quality/ }).textContent).toContain(
+      '1.2 GB saved, resumes'
+    )
+    expect(screen.getByRole('button', { name: /^Fast/ }).textContent).toContain('Downloaded')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Quality/ }))
+    expect(analytics.track).toHaveBeenCalledWith('webllm_model_selected', {
+      model: 'Qwen3.5-4B-q4f16_1-MLC',
+      source: 'assistant_onboarding',
+      cached: 'partial',
+    })
+  })
 })
+
+// WebLLM's Cache API layout: a manifest per model and one entry per shard, each
+// shard here 239 MB
+function stubModelCache(models: Record<string, { shards: number; cached: number }>) {
+  const urls: string[] = []
+  const manifests = new Map<string, string>()
+  for (const [id, { shards, cached }] of Object.entries(models)) {
+    const base = `https://huggingface.co/mlc-ai/${id}/resolve/main/`
+    const records = Array.from({ length: shards }, (_, i) => ({
+      dataPath: `params_shard_${i}.bin`,
+      nbytes: 239_000_000,
+    }))
+    manifests.set(`${base}tensor-cache.json`, JSON.stringify({ records }))
+    urls.push(`${base}tensor-cache.json`, ...records.slice(0, cached).map(r => base + r.dataPath))
+  }
+  vi.stubGlobal('caches', {
+    has: async (name: string) => name === 'webllm/model',
+    open: async () => ({
+      keys: async () => urls.map(url => new Request(url)),
+      match: async (url: string) => new Response(manifests.get(url) ?? ''),
+    }),
+  })
+}
 
 describe('AssistantOnboarding with a request from the quick start', () => {
   const question = 'Show taxi pickups as a heatmap'

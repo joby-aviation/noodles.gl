@@ -265,7 +265,13 @@ separate fields, since `vram_required_MB` runs well above the download and both
 numbers make the choice an informed one. When a model fails to load, the panel
 offers the 2B, which needs about half the memory. Every entry carries
 `supportsImages: false` until WebLLM ships a Qwen3.5 vision build. The download
-reports progress through the same `DownloadProgress` UI Chrome uses.
+reports progress through the same `DownloadProgress` Chrome uses, with WebLLM's
+two phases (fetching the shards, then copying them onto the GPU, each reported 0 to
+1) kept apart, megabytes, and a time left from the last 30 seconds' rate
+(`agent/providers/webllm-download.ts`). WebLLM caches each shard in the Cache API
+(`webllm/model`) as it arrives, so a reload mid-download loses only the shards in
+flight; the onboarding and the progress view read that cache to say a download is
+already done or resumed.
 
 ### Why there is no keyless preset
 

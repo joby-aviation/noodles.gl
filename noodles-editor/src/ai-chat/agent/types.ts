@@ -88,6 +88,15 @@ export type AgentEvent =
 export interface DownloadProgress {
   loaded: number
   total: number
+  // WebLLM only (webllm-download.ts). Its load is a download and then a copy onto
+  // the GPU, each reported from 0 to 1, so `loaded` is the fraction of the phase.
+  phase?: 'download' | 'gpu'
+  loadedMb?: number
+  totalMb?: number
+  // Undefined until the recent rate is worth quoting
+  secondsLeft?: number
+  // Already in the browser's cache when this load started: a resumed download
+  resumedMb?: number
 }
 
 export interface AgentProvider {
