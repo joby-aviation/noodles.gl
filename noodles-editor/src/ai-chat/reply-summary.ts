@@ -104,14 +104,19 @@ export function followUps(before: EditorDoc, after: EditorDoc): string[] {
     }
     if (has('colorRange')) ideas.push(`Try a different color range on ${name}`)
     const size = op.params.find(p => SIZE_PARAMS.has(p.name))
-    if (size)
-      ideas.push(`Change the ${size.label.replace(/\s*\(.*\)$/, '').toLowerCase()} of ${name}`)
+    if (size) ideas.push(`Change the ${withoutUnit(size.label).toLowerCase()} of ${name}`)
     if (has('opacity')) ideas.push(`Fade ${name} in on the timeline`)
   }
   if (layers.length > 0 && ideas.length < MAX_FOLLOW_UPS) {
     ideas.push('Filter the data to a time of day or an area')
   }
   return [...new Set(ideas)].slice(0, MAX_FOLLOW_UPS)
+}
+
+// "Radius (m)" → "Radius": the unit reads oddly in a sentence
+function withoutUnit(label: string): string {
+  const open = label.indexOf(' (')
+  return open === -1 ? label : label.slice(0, open)
 }
 
 const SIZE_PARAMS = new Set([
