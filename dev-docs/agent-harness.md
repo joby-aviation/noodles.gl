@@ -486,6 +486,14 @@ when the window is under 32k. Each step is one model turn plus its tool batch.
   tool call, a confident report — and unmarked it reads as done. Present-tense
   descriptions ("is currently set to `#8d12af`"), instructions and refusals are left
   alone; `claimsAnEdit` in `agent/loop.ts` holds the test.
+- **Empty replies.** Small models often end on a tool call, or use every step, and
+  write nothing. `composeReply` in `reply-summary.ts` then says what the run changed,
+  read off the documents before and after it, and suggests up to three next steps
+  from the parameters of the layers it touched. A run that hit the step limit
+  (`hitStepLimit`) gets a note saying the change may be incomplete; a run whose last
+  `apply_modifications` failed says nothing was applied. It calls no model, so the
+  free tier's per-minute budget is untouched. "(stopped)" is only for a run the
+  user stopped.
 - **Screenshots.** Base64 is stripped from the tool result and reattached as an
   image block on the follow-up message — only when `provider.supportsImages`. The
   panel's Capture button is hidden when it is false, and a capture rides on the
