@@ -147,6 +147,7 @@ export class AgentSession implements ChatSession {
       projectModifications: result.modifications,
       toolCalls: result.toolCalls,
       usage: result.usage,
+      hitStepLimit: result.hitStepLimit,
     }
   }
 
