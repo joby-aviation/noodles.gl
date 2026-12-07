@@ -21,23 +21,30 @@ export interface ReplyInput {
 }
 
 export const STEP_LIMIT_NOTE =
-  '_I ran out of steps before I finished, so this change may be incomplete. Ask me to continue._'
+  '_I ran out of steps before I finished, so this may be incomplete. Ask me to continue._'
 
 const MAX_FOLLOW_UPS = 3
 
 export function composeReply(input: ReplyInput): string {
   const { text, aborted, hitStepLimit, toolCalls, before, after } = input
   const changed = summarizeChanges(before, after)
+  const saved = savedFiles(toolCalls)
+  const done = list(
+    [changed, saved.length > 0 && `saved ${list(saved.map(p => `\`${p}\``))}`].filter(
+      (c): c is string => Boolean(c)
+    )
+  )
 
   if (text.trim()) {
-    // The model's own words stand; only a run cut short gets a note it cannot write itself
-    return hitStepLimit && changed ? `${text}\n\n${STEP_LIMIT_NOTE}` : text
+    // The model's own words stand; only a run cut short gets a note it cannot write itself.
+    // Its text is every step's, so an opening "I'll look at the graph" can be all there is.
+    return hitStepLimit ? `${text}\n\n${STEP_LIMIT_NOTE}` : text
   }
 
-  if (aborted) return changed ? `Stopped. So far I ${changed}.` : '(stopped)'
+  if (aborted) return done ? `Stopped. So far I ${done}.` : '(stopped)'
 
-  if (!changed) {
-    const failure = lastFailedEdit(toolCalls)
+  const failure = lastFailedEdit(toolCalls)
+  if (!done) {
     if (failure) {
       return `I tried to change the graph, but the edit failed, so the project is unchanged: ${failure}`
     }
@@ -46,9 +53,16 @@ export function composeReply(input: ReplyInput): string {
       : 'I could not finish an answer. Try asking again, or rephrase the request.'
   }
 
-  const parts = [`I ${changed}.`]
+  const parts = [`I ${done}.`]
+  if (failure) {
+    parts.push(
+      changed
+        ? `My last edit failed and was not applied: ${failure}`
+        : `The graph edit failed, so the graph is unchanged: ${failure}`
+    )
+  }
   if (hitStepLimit) parts.push(STEP_LIMIT_NOTE)
-  const ideas = followUps(before, after)
+  const ideas = changed ? followUps(before, after) : []
   if (ideas.length > 0) parts.push(`Next you could:\n${ideas.map(i => `- ${i}`).join('\n')}`)
   return parts.join('\n\n')
 }
@@ -58,9 +72,10 @@ export function summarizeChanges(before: EditorDoc, after: EditorDoc): string | 
   const was = new Map(before.nodes.map(n => [n.id, n]))
   const is = new Set(after.nodes.map(n => n.id))
   const added = after.nodes.filter(n => !was.has(n.id))
+  // Any edit apply_modifications makes to a node: parameters, name, position, bypass
   const updated = after.nodes.filter(n => {
     const old = was.get(n.id)
-    return old && JSON.stringify(old.params) !== JSON.stringify(n.params)
+    return old && JSON.stringify(old) !== JSON.stringify(n)
   })
   const removed = before.nodes.filter(n => !is.has(n.id))
   const edgeKey = (e: EditorDoc['edges'][number]) =>
@@ -128,6 +143,15 @@ const SIZE_PARAMS = new Set([
   'sizeScale',
   'cellSizePixels',
 ])
+
+// Files write_file saved: they change the project's data, not the document
+function savedFiles(toolCalls: ToolCall[]): string[] {
+  const paths = toolCalls
+    .filter(c => c.name === 'write_file' && c.result.success)
+    .map(c => (c.result.data as { path?: unknown } | undefined)?.path)
+    .filter((p): p is string => typeof p === 'string')
+  return [...new Set(paths)]
+}
 
 // The specific problems of the last apply_modifications that failed, when no later one
 // succeeded. The tool's own lead-in is written for the model, so it is dropped.
