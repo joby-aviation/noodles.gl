@@ -138,6 +138,15 @@ describe('HostRunner', () => {
     expect(second.onHover()).toBe(2)
   })
 
+  it("reads a deck operator's expression and referenced parameters as their values", async () => {
+    const runner = new HostRunner()
+    const project = doc(1)
+    project.nodes[1].params.opacity = { expr: "ch('/level/value') * 2" }
+    project.nodes[1].params.desaturate = { ref: '/level/value' }
+    await runner.run(project, inputs({ '/bitmap.opacity': 0.5, '/bitmap.desaturate': 0.25 }))
+    expect(runner.output('/bitmap', 'layer')).toMatchObject({ opacity: 0.5, desaturate: 0.25 })
+  })
+
   // #893: a view's camera keyframed part by part
   it("sets a keyframed part of a deck operator's object parameter at the playhead", async () => {
     const viewState = { target: [0, 0, 0], zoom: 4, rotationX: 25 }
