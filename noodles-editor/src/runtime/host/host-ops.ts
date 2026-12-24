@@ -109,6 +109,7 @@ export function hostOpDef(type: string, instance: Operator<IOperator>): OpDef {
       port: true,
       // An input takes rows from a table or any value, as the field always did
       portType: portTypeOf(field) === 'table' ? 'value' : portTypeOf(field),
+      ...(field instanceof ListField ? { multi: true } : {}),
       // The parameter pane builds its widget from a fresh instance of this field.
       field: { op: type, input: name },
     })
