@@ -7,7 +7,7 @@ import { PrimeReactProvider } from 'primereact/api'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'wouter'
 import { KeyPrompts } from '../components/key-prompts'
-import { getPendingQuickStartAction } from '../components/quick-start-modal'
+import { runPendingQuickStartAction } from '../components/quick-start-modal'
 import { CreateFromSQLDialog } from '../noodles/components/create-from-sql-dialog'
 import { ErrorBoundary } from '../noodles/components/error-boundary'
 import { LayerStack } from '../noodles/components/layer-stack'
@@ -43,7 +43,7 @@ import { setEditorShown, useEditorShown } from './workspace-store'
 import '../noodles/layers.css'
 import { agentBench, externalControl } from '../noodles/globals'
 import { syncKeysAcrossTabs, useKeysStore } from '../noodles/keys-store'
-import { trackChatClosed, trackChatOpened } from '../noodles/utils/editor-analytics'
+import { trackChatClosed } from '../noodles/utils/editor-analytics'
 import { claimStarterSelection, findStarterNodeId } from '../noodles/utils/starter-node'
 import { DocProperties } from './doc-properties'
 import { docStore, useEditor } from './doc-store'
@@ -232,7 +232,7 @@ export function useDocNoodles(): Visualization {
   })
 
   // An action the quick start chose before the project opened: a question for the assistant,
-  // or a file to draw (coordinates found) or to ask the assistant about
+  // or a file to import, with the assistant opened to help map it when the user asked for it
   const loadId = useEditor(s => s.loadId)
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null)
   const [chatInitialMessage, setChatInitialMessage] = useState<string>()
@@ -240,26 +240,13 @@ export function useDocNoodles(): Visualization {
   // and project until then, so a file imported earlier would go to the wrong one
   useEffect(() => {
     if (loadId === 0 || !routeOpen) return
-    const action = getPendingQuickStartAction()
-    if (!action) return
-    if (action.type === 'llm' && action.question) {
-      setChatInitialMessage(action.question)
-      setShowChatPanel(true)
-      trackChatOpened('quick_start')
-      analytics.track('quick_start_llm_action_handled')
-    } else if (action.type === 'file' && action.file) {
-      if (action.mode === 'map') {
-        setPendingImportFile(action.file)
-        analytics.track('quick_start_file_action_handled', { mode: 'map' })
-        return
-      }
-      setChatInitialMessage(
-        `I just uploaded a file called "${action.file.name}". Please help me create a visualization from this data. First, I'll need to import it using the Data Importer (click the upload icon in the toolbar). Can you guide me through the process?`
-      )
-      setShowChatPanel(true)
-      trackChatOpened('quick_start')
-      analytics.track('quick_start_file_action_handled', { mode: 'chat' })
-    }
+    runPendingQuickStartAction({
+      importFile: setPendingImportFile,
+      openChat: message => {
+        setChatInitialMessage(message)
+        setShowChatPanel(true)
+      },
+    })
   }, [loadId, routeOpen])
 
   // A new project moves to this browser's storage once it has something in it, so a reload
