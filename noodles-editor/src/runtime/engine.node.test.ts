@@ -233,4 +233,97 @@ describe('Engine host bridge', () => {
     await engine.settle()
     expect(read).toEqual([{ city: 'Oslo' }])
   })
+
+  it('hands a host operator rows filtered on their way to it', async () => {
+    let read: unknown
+    const host: EngineHost = {
+      runner: {
+        run: async (_doc, options) => {
+          read = await options.planner('/big', 'out')
+          return { errors: [] } as never
+        },
+        output: () => undefined,
+        idle: async () => undefined,
+      },
+      layer: d => d as never,
+      widget: d => d,
+      view: d => d,
+    }
+    const engine = new Engine(duck, { host, registerFile: async () => undefined })
+    await engine.setDoc({
+      version: 1,
+      name: 'filtered',
+      nodes: [
+        {
+          id: '/cities',
+          op: 'sql',
+          x: 0,
+          y: 0,
+          params: { query: 'SELECT unnest([1, 2, 3]) AS n' },
+        },
+        {
+          id: '/big',
+          op: 'filter',
+          x: 0,
+          y: 0,
+          params: { mode: 'expression', expression: 'n > 1' },
+        },
+        { id: '/reader', op: 'RowsTestOp', x: 0, y: 0, params: {} },
+        { id: '/map', op: 'deck', x: 0, y: 0, params: { basemap: 'none' } },
+      ],
+      edges: [
+        { id: 'e0', source: '/cities', sourcePort: 'out', target: '/big', targetPort: 'in' },
+        {
+          id: 'e1',
+          source: '/big',
+          sourcePort: 'out',
+          target: '/reader',
+          targetPort: 'par:data',
+        },
+        { id: 'e2', source: '/reader', sourcePort: 'data', target: '/map', targetPort: 'layers' },
+      ],
+    })
+    await engine.settle()
+    expect(read).toEqual([{ n: 2 }, { n: 3 }])
+  })
+
+  it('gives a host operator its computed parameters on its first run', async () => {
+    const levels: unknown[] = []
+    const host: EngineHost = {
+      runner: {
+        run: async (_doc, options) => {
+          levels.push(options.slots.get('reader.data'))
+          return { errors: [] } as never
+        },
+        output: () => undefined,
+        idle: async () => undefined,
+      },
+      layer: d => d as never,
+      widget: d => d,
+      view: d => d,
+    }
+    const engine = new Engine(duck, { host, registerFile: async () => undefined })
+    const project = (level: number): EditorDoc => ({
+      version: 1,
+      name: 'computed',
+      nodes: [
+        { id: 'level', op: 'number', x: 0, y: 0, params: { value: level } },
+        {
+          id: 'reader',
+          op: 'RowsTestOp',
+          x: 0,
+          y: 0,
+          params: { data: { ref: 'level/value' } },
+        },
+        { id: '/map', op: 'deck', x: 0, y: 0, params: { basemap: 'none' } },
+      ],
+      edges: [],
+    })
+    await engine.setDoc(project(3))
+    await engine.settle()
+    expect(levels).toEqual([3, 3])
+    await engine.setDoc(project(4))
+    await engine.settle()
+    expect(levels).toEqual([3, 3, 4, 4])
+  })
 })
