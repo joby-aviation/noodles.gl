@@ -249,6 +249,18 @@ describe('ChatPanel graph-edit proposals', () => {
     expect(screen.queryByLabelText('Proposed graph update')).toBeNull()
   })
 
+  it('says what a run changed when the model wrote no reply', async () => {
+    vi.spyOn(AgentSession.prototype, 'send').mockImplementation(async () => {
+      docStore().edit(d => setParam(d, 'n1', 'value', 2))
+      return { message: '', toolCalls: [] }
+    })
+    await renderReadyPanel()
+    await send('Set number to 2')
+    await vi.waitFor(() => expect(screen.getByLabelText('Proposed graph update')).toBeTruthy())
+    expect(document.body.textContent).toContain('I updated number.')
+    expect(document.body.textContent).not.toContain('(stopped)')
+  })
+
   it('drops a pending proposal when another project is opened', async () => {
     vi.spyOn(AgentSession.prototype, 'send').mockImplementation(async () => runEdits())
     await renderReadyPanel()
