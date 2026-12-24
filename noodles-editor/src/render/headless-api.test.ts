@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useProjectOpen } from '../editor/project-open'
 import { memoryProjectStore } from '../noodles/utils/memory-project-store'
 import {
+  canExport,
   EXPORT_EVENT,
   type ExportStatus,
   exportStatus,
@@ -12,6 +13,9 @@ import {
   setExportStatus,
 } from './headless-api'
 import { setVideoExporter } from './video-export'
+
+const { isShown } = vi.hoisted(() => ({ isShown: vi.fn(() => false) }))
+vi.mock('../editor/doc-engine', async original => ({ ...(await original<object>()), isShown }))
 
 const SETTINGS = {
   startTime: 0,
@@ -52,6 +56,22 @@ describe('installHeadlessApi', () => {
       expect(window.__noodles?.openProject, search).toBeTypeOf('function')
       expect(window.__noodles?.renderVideo, search).toBeTypeOf('function')
     }
+  })
+})
+
+describe('canExport', () => {
+  it('waits for the document to be on the canvas, not only for the editor to mount', () => {
+    const w = window as { __deckCanvas?: HTMLCanvasElement }
+    setVideoExporter(() => ({ status: 'refused', error: 'unused' }))
+    expect(canExport()).toBe(false)
+    isShown.mockReturnValue(true)
+    // The basemap is mounting: the last canvas is gone and its own isn't there yet
+    expect(canExport()).toBe(false)
+    w.__deckCanvas = document.createElement('canvas')
+    expect(canExport()).toBe(true)
+    setVideoExporter(null)
+    expect(canExport()).toBe(false)
+    delete w.__deckCanvas
   })
 })
 
