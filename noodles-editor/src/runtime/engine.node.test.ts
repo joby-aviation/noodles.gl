@@ -194,4 +194,43 @@ describe('Engine host bridge', () => {
     expect(fc.type).toBe('FeatureCollection')
     expect(fc.features.map(f => f.geometry)).toEqual([{ type: 'Point', coordinates: [3, 4] }])
   })
+
+  it('hands a host operator rows that no layer draws', async () => {
+    let read: unknown
+    const host: EngineHost = {
+      runner: {
+        run: async (_doc, options) => {
+          read = await options.planner('/cities', 'out')
+          return { errors: [] } as never
+        },
+        output: () => undefined,
+        idle: async () => undefined,
+      },
+      layer: d => d as never,
+      widget: d => d,
+      view: d => d,
+    }
+    const engine = new Engine(duck, { host, registerFile: async () => undefined })
+    await engine.setDoc({
+      version: 1,
+      name: 'undrawn',
+      nodes: [
+        { id: '/cities', op: 'sql', x: 0, y: 0, params: { query: "SELECT 'Oslo' AS city" } },
+        { id: '/reader', op: 'RowsTestOp', x: 0, y: 0, params: {} },
+        { id: '/map', op: 'deck', x: 0, y: 0, params: { basemap: 'none' } },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          source: '/cities',
+          sourcePort: 'out',
+          target: '/reader',
+          targetPort: 'par:data',
+        },
+        { id: 'e2', source: '/reader', sourcePort: 'data', target: '/map', targetPort: 'layers' },
+      ],
+    })
+    await engine.settle()
+    expect(read).toEqual([{ city: 'Oslo' }])
+  })
 })

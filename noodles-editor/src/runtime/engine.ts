@@ -798,7 +798,19 @@ export class Engine {
   private async runHost(afterPlanner: boolean): Promise<void> {
     const host = this.options.host
     if (!host || !this.doc) return
-    if (afterPlanner) this.buildPlannerLayers()
+    if (afterPlanner) {
+      // Rows only a host operator reads: no layer draws them, so they aren't compiled yet
+      const hosts = new Set(
+        this.doc.nodes.filter(n => !OPERATOR_INDEX.get(n.op)?.lower).map(n => n.id)
+      )
+      for (const e of this.doc.edges) {
+        if (!hosts.has(e.target) || hosts.has(e.source)) continue
+        const ir = this.lowered?.outputs[e.source]?.[e.sourcePort] ?? e.source
+        // Asking for a node's SQL compiles it, and keeps it so
+        if (this.runtime.program()?.nodes[ir]?.role === 'dead') await this.runtime.nodeSql(ir, [])
+      }
+      this.buildPlannerLayers()
+    }
     const report = await host.runner.run(this.doc, {
       planner: (nodeId, port) => {
         if (!afterPlanner) return PENDING
