@@ -149,7 +149,13 @@ export class HostRunner {
         report.errors.push({ nodeId: node.id, message: 'skipped: an input failed' })
         continue
       }
-      const read: unknown[] = await Promise.all(
+      const fail = (error: unknown) => {
+        failed.add(node.id)
+        entry.outputs = undefined
+        report.errors.push({ nodeId: node.id, message: (error as Error).message })
+      }
+      // Rows that can't be read (a filter whose expression doesn't compile) are this node's error
+      const read: unknown[] | undefined = await Promise.all(
         fields.map(async ([name, field]) => {
           const edges = into(name)
           if (edges.length === 0) {
@@ -161,7 +167,11 @@ export class HostRunner {
           const values = await Promise.all(edges.map(edgeValue))
           return field instanceof ListField ? values : values[0]
         })
-      )
+      ).catch(error => {
+        fail(error)
+        return undefined
+      })
+      if (!read) continue
       const waiting = (v: unknown) => v === PENDING || (Array.isArray(v) && v.includes(PENDING))
       const upstreamPending = fields.some(([name]) => into(name).some(e => failed.has(e.source)))
       if (read.some(waiting) || upstreamPending) {
@@ -204,9 +214,7 @@ export class HostRunner {
         entry.timed = readsTimeline(op.id) && codeReadsTime(node)
         report.ran.push(node.id)
       } catch (error) {
-        failed.add(node.id)
-        entry.outputs = undefined
-        report.errors.push({ nodeId: node.id, message: (error as Error).message })
+        fail(error)
       }
     }
     return report

@@ -386,6 +386,35 @@ describe('rows a Code node hands back to the planner', () => {
     expect(counts).toEqual([3, 5])
   })
 
+  it('draws them again when only the expression of a filter before the code changes', async () => {
+    const counts = await rowCounts('reader', count => ({
+      version: 1,
+      name: 'expression',
+      nodes: [
+        {
+          ...at,
+          id: 'query',
+          op: 'sql',
+          params: { query: 'SELECT range AS lng, range AS lat FROM range(9)' },
+        },
+        {
+          ...at,
+          id: 'few',
+          op: 'filter',
+          params: { mode: 'expression', expression: `lng < ${count}` },
+        },
+        { ...at, id: 'reader', op: 'CodeOp', params: { code: 'return data.flat()' } },
+        ...drawn,
+      ],
+      edges: [
+        { id: 'a', source: 'query', sourcePort: 'out', target: 'few', targetPort: 'in' },
+        { id: 'b', source: 'few', sourcePort: 'out', target: 'reader', targetPort: 'par:data' },
+        ...drawnFrom('reader'),
+      ],
+    }))
+    expect(counts).toEqual([3, 5])
+  })
+
   it("draws them when the code is a reference to another node's", async () => {
     const counts = await rowCounts('reader', count => ({
       version: 1,

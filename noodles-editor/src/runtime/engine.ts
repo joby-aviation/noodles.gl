@@ -935,6 +935,7 @@ export class Engine {
     if (!rows) {
       rows = this.runtime.relationRows(rel.ref, rel.shape.vectors).then(jsRows)
       this.rows.set(rel.hash, rows)
+      rows.catch(() => this.rows.delete(rel.hash))
     }
     return rows
   }

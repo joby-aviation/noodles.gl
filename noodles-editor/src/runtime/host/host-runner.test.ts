@@ -75,6 +75,37 @@ describe('HostRunner', () => {
     expect(runner.output('/bitmap', 'layer')).toMatchObject({ opacity: 0.8 })
   })
 
+  it('reports an input that cannot be read on its node, and runs the others', async () => {
+    const at = { x: 0, y: 0 }
+    const project: EditorDoc = {
+      version: 1,
+      name: 'unreadable',
+      nodes: [
+        { ...at, id: 'rows', op: 'sql', params: { query: 'SELECT 1 AS n' } },
+        { ...at, id: 'reader', op: 'CodeOp', params: { code: 'return data' } },
+        { ...at, id: 'after', op: 'CodeOp', params: { code: 'return data' } },
+        { ...at, id: 'other', op: 'CodeOp', params: { code: 'return [1]' } },
+      ],
+      edges: [
+        { id: 'a', source: 'rows', sourcePort: 'out', target: 'reader', targetPort: 'par:data' },
+        { id: 'b', source: 'reader', sourcePort: 'data', target: 'after', targetPort: 'par:data' },
+      ],
+    }
+    const runner = new HostRunner()
+    const read = { ...inputs(), planner: () => Promise.resolve([{ n: 1 }]) }
+    expect((await runner.run(project, read)).errors).toEqual([])
+    expect(runner.output('reader', 'data')).toBeDefined()
+
+    const unreadable = { ...inputs(), planner: () => Promise.reject(new Error('no such column')) }
+    const report = await runner.run(project, unreadable)
+    expect(report.errors).toEqual([
+      { nodeId: 'reader', message: 'no such column' },
+      { nodeId: 'after', message: 'skipped: an input failed' },
+    ])
+    expect(report.reused).toEqual(['other'])
+    expect(runner.output('reader', 'data')).toBeUndefined()
+  })
+
   it('reads a wired parameter from the scalar program', async () => {
     const runner = new HostRunner()
     await runner.run(doc(1, true), inputs({ '/level.out': 0.25 }))
