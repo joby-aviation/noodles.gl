@@ -21,7 +21,7 @@ hex_color(color)              a "#rrggbb" text column as a color
 - Tables store a vector as numbered columns (`magnitude_color_0`, `_1`, `_2`). The Spreadsheet shows them under the vector's name, and a Code node's `d` has it as one array (`d[i].magnitude_color`).
 - Operators: `+ - * / %`, comparisons (`== != < <= > >=`), `&&`, `||`, `!` and `test ? a : b`.
 - `ch('node/param')` reads a parameter's value: `mag * ch('size/value')`.
-- Colors are `[r, g, b]` from 0 to 1 in expressions. Constant color parameters, such as a layer's Fill color, are 0 to 255.
+- Colors are `[r, g, b]` or `[r, g, b, a]` from 0 to 1 in expressions. Constant color parameters, such as a layer's Fill color, are 0 to 255.
 
 A value several layers share belongs in an **Attribute Create** node (`attribute`): it writes one column, and the layers after it name that column.
 
