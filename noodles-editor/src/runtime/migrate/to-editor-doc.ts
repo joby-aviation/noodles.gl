@@ -12,7 +12,7 @@
 // and this conversion must not. Noodles' defaults are written out below for that reason, and
 // because noodles.json stores only inputs that differ from them.
 
-import { WebMercatorViewport } from '@math.gl/web-mercator'
+import { WebMercatorViewport } from '@math.gl/geospatial/web-mercator'
 import {
   type DocEdge,
   type DocNode,

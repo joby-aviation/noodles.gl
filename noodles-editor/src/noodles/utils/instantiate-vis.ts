@@ -12,7 +12,7 @@ import {
   _TerrainExtension as TerrainExtension,
 } from '@deck.gl/extensions'
 import * as deckWidgets from '@deck.gl/widgets'
-import { brightnessContrast, hueSaturation, vibrance } from '@luma.gl/effects'
+import { brightnessContrast, hueSaturation, vibrance } from '@luma.gl/engine/effects'
 import * as deck from 'deck.gl'
 import { debugApp, debugVis } from '../../utils/debug'
 import { FilterColorExtension } from '../extensions/filter-color-extension'
@@ -76,8 +76,22 @@ export function instantiateExtensions(extensions: unknown): LayerExtension[] | u
     .filter((e): e is LayerExtension => e !== null)
 }
 
+// A saved layer's `parameters` name the depth test as WebGL does, which deck.gl ignores since v10.
+// WebGL writes no depth with its depth test off, so turning it off stops the writes too.
+function gpuParameters(parameters: unknown): Record<string, unknown> | undefined {
+  if (!parameters || typeof parameters !== 'object') return undefined
+  const { depthTest, ...rest } = parameters as Record<string, unknown>
+  return depthTest === false ? { depthCompare: 'always', depthWriteEnabled: false, ...rest } : rest
+}
+
 /** A layer operator's output (`{type: 'ScatterplotLayer', ...props}`) as a deck.gl layer. */
-export function instantiateLayer({ type, extensions, ...layer }: Described): Layer {
+export function instantiateLayer({
+  type,
+  extensions,
+  parameters: saved,
+  ...layer
+}: Described): Layer {
+  const parameters = gpuParameters(saved)
   const instantiatedExtensions = instantiateExtensions(extensions)
   // biome-ignore lint/performance/noDynamicNamespaceImportAccess: We intentionally support all deck.gl layer types dynamically
   const LayerClass = deck[type as keyof typeof deck] as unknown as new (
@@ -85,6 +99,7 @@ export function instantiateLayer({ type, extensions, ...layer }: Described): Lay
   ) => Layer
   return new LayerClass({
     ...layer,
+    ...(parameters ? { parameters } : {}),
     ...(instantiatedExtensions ? { extensions: instantiatedExtensions } : {}),
     // Prevent deck.gl layer errors from crashing the GPU process
     onError: (e: Error) => {

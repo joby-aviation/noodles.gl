@@ -1,4 +1,4 @@
-import { fitBounds } from '@math.gl/web-mercator'
+import { fitBounds } from '@math.gl/geospatial/web-mercator'
 import { type EditorDoc, OPERATOR_INDEX } from '@noodles.gl/planner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_RENDER_SETTINGS } from '../noodles/utils/render-settings-constants'

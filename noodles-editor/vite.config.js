@@ -81,7 +81,14 @@ export default defineConfig(({ mode }) => {
     // a dynamic import, and pre-bundling it would pull tens of megabytes into the
     // dev server's dep cache for every user who never picks a local model.
     optimizeDeps: {
-      exclude: ['@duckdb/duckdb-wasm', '@mlc-ai/web-llm'],
+      exclude: [
+        '@duckdb/duckdb-wasm',
+        '@mlc-ai/web-llm',
+        // These start workers from URLs next to their own files, which pre-bundling breaks
+        '@loaders.gl/pointclouds',
+        '@loaders.gl/scene',
+        '@loaders.gl/tables',
+      ],
       // Loaded only when the style editor opens; bundled up front so dev doesn't find it late
       include: ['@maplibre/maplibre-gl-style-spec'],
     },

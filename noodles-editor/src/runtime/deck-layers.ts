@@ -15,11 +15,11 @@
  * attribute upload and throw away the point of routing that parameter as `prop`.
  */
 
+import { PLYLoader } from '@loaders.gl/pointclouds/ply/bundled'
 // From the deck.gl bundle the app itself imports, never the @deck.gl/* packages: Vite
 // pre-bundles them apart, and an aggregation layer whose sublayer comes from the other copy
 // draws nothing (its geometry buffers belong to a different luma.gl).
-import { OBJLoader } from '@loaders.gl/obj'
-import { PLYLoader } from '@loaders.gl/ply'
+import { OBJLoader } from '@loaders.gl/scene/obj/bundled'
 import { type LayerKind, RAMP_STOPS, type ResolvedProp, toUint8Color } from '@noodles.gl/planner'
 import {
   ArcLayer,
@@ -416,16 +416,14 @@ function buildLayers(input: ProgramLayerInput, binary: Binary, pickable = false)
 }
 
 /**
- * luma.gl parameters for a layer's `blend` preset and depth toggles. deck turns WebGL's depth
- * test on by its legacy name (`depthTest: true`), which luma 9's `depthCompare` alone doesn't
- * undo on WebGL, so depth test off sets both: `depthTest: false` for WebGL, as #311's layers did,
- * and `depthCompare: 'always'` for WebGPU.
+ * luma.gl parameters for a layer's `blend` preset and depth toggles. WebGL writes no depth with
+ * its depth test off, so depth test off stops the writes too.
  */
 function layerParameters(p: Record<string, unknown>): Record<string, unknown> {
   return {
     ...(BLEND_PARAMETERS[String(p.blend)] ?? {}),
-    ...(p.depthTest === false ? { depthTest: false, depthCompare: 'always' } : {}),
-    ...(p.depthWrite === false ? { depthWriteEnabled: false, depthMask: false } : {}),
+    ...(p.depthTest === false ? { depthCompare: 'always', depthWriteEnabled: false } : {}),
+    ...(p.depthWrite === false ? { depthWriteEnabled: false } : {}),
   }
 }
 
@@ -806,6 +804,8 @@ function buildLayer(
         wireframe: p.wireframe === true,
         ...(p.texture ? { texture: String(p.texture) } : {}),
         loaders: [/\.ply(\?|$)/i.test(model) ? PLYLoader : OBJLoader],
+        // Loaders return Arrow tables unless asked for the mesh this layer draws
+        loadOptions: { obj: { shape: 'mesh' }, ply: { shape: 'mesh' } },
       } as never)
     }
     case 'text': {

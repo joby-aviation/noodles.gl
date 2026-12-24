@@ -1,7 +1,6 @@
 // Renders the custom shader extensions on a real WebGL device to catch shader
 // compilation and uniform regressions when upgrading deck.gl / luma.gl
 import {
-  COORDINATE_SYSTEM,
   CompositeLayer,
   Deck,
   type DeckProps,
@@ -13,7 +12,7 @@ import {
   type WebMercatorViewport,
 } from '@deck.gl/core'
 import { SolidPolygonLayer } from '@deck.gl/layers'
-import { brightnessContrast, hueSaturation, vibrance } from '@luma.gl/effects'
+import { brightnessContrast, hueSaturation, vibrance } from '@luma.gl/engine/effects'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { FilterColorExtension } from './filter-color-extension'
 import { Mask3DExtension } from './mask-3d-extension'
@@ -101,6 +100,7 @@ async function renderDeck(layer: Layer, deckProps: Partial<DeckProps<Views>>) {
       height: SIZE,
       useDevicePixels: false,
       layers: [layer],
+      deviceProps: { type: 'webgl' },
       onError: error => {
         errors.push(error)
       },
@@ -223,7 +223,7 @@ describe('shader extensions', () => {
 
       // Like a Tile3DLayer tile: meters around the tile's own origin, shifted by a modelMatrix
       const tile = {
-        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+        coordinateSystem: 'meter-offsets' as const,
         coordinateOrigin: [0.0003, 0.0002, 0] as [number, number, number],
         modelMatrix: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -25, 15, 0, 1]),
         data: [
@@ -237,7 +237,7 @@ describe('shader extensions', () => {
       }
       // Plain lng/lat, where the common-space origin follows the view center at this zoom
       const lngLat = {
-        coordinateSystem: COORDINATE_SYSTEM.LNGLAT,
+        coordinateSystem: 'lnglat' as const,
         data: [
           [
             [-0.01, -0.01],

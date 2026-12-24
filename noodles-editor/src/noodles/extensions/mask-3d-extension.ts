@@ -1,6 +1,6 @@
 import type { DefaultProps, Layer, LayerContext } from '@deck.gl/core'
-import { LayerExtension, project32 } from '@deck.gl/core'
-import type { ShaderModule } from '@luma.gl/shadertools'
+import { LayerExtension, project } from '@deck.gl/core'
+import type { ShaderModule, ShaderPlugin } from '@luma.gl/shaders'
 
 export type Mask3DExtensionProps = {
   // [lng, lat, altitude in meters] in geospatial views, world units otherwise
@@ -21,6 +21,15 @@ type UniformProps = {
 // regardless of its coordinateSystem, coordinateOrigin or modelMatrix
 const mask3DUniforms: ShaderModule<UniformProps> = {
   name: 'mask3D',
+  dependencies: [project],
+  source: `
+    struct Mask3DUniforms {
+      targetPosition: vec3<f32>,
+      innerRadius: f32,
+      fadeRange: f32,
+    };
+    @group(2) @binding(auto) var<uniform> mask3D: Mask3DUniforms;
+  `,
   vs: `
     uniform mask3DUniforms {
       vec3 targetPosition;
@@ -42,6 +51,41 @@ const mask3DUniforms: ShaderModule<UniformProps> = {
   },
 }
 
+const mask3DPlugin: ShaderPlugin = {
+  name: 'mask-3d',
+  module: mask3DUniforms,
+  interStageVariables: { mask3D_commonPosition: { type: 'vec3<f32>' } },
+  injections: {
+    'glsl:vs:DECKGL_FILTER_GL_POSITION': 'mask3D_commonPosition = geometry.position.xyz;',
+    'glsl:fs:DECKGL_FILTER_COLOR': `
+      float distanceToTarget = distance(mask3D_commonPosition, mask3D.targetPosition);
+
+      // Discard fragments fully outside the highlight (beyond fade range)
+      if (distanceToTarget > mask3D.innerRadius + 0.75 * mask3D.fadeRange) {
+        discard;
+      }
+
+      // Fade to white between innerRadius and innerRadius + fadeRange
+      float fade = mask3D.fadeRange > 0.0
+        ? smoothstep(mask3D.innerRadius, mask3D.innerRadius + mask3D.fadeRange, distanceToTarget)
+        : 0.0;
+      color = vec4(mix(color.rgb, vec3(1.0), fade), color.a);
+    `,
+    'wgsl:vs:DECKGL_FILTER_GL_POSITION': 'mask3D_commonPosition = geometry.position.xyz;',
+    'wgsl:fs:DECKGL_FILTER_COLOR': `
+      let distanceToTarget = distance(mask3D_commonPosition, mask3D.targetPosition);
+      if (distanceToTarget > mask3D.innerRadius + 0.75 * mask3D.fadeRange) {
+        discard;
+      }
+      var fade = 0.0;
+      if (mask3D.fadeRange > 0.0) {
+        fade = smoothstep(mask3D.innerRadius, mask3D.innerRadius + mask3D.fadeRange, distanceToTarget);
+      }
+      *color = vec4<f32>(mix((*color).rgb, vec3<f32>(1.0), fade), (*color).a);
+    `,
+  },
+}
+
 const defaultProps: DefaultProps<Mask3DExtensionProps> = {
   targetPosition: { type: 'array', value: [0, 0, 0], compare: true },
   innerRadius: 1000,
@@ -55,34 +99,7 @@ export class Mask3DExtension extends LayerExtension {
   static defaultProps = defaultProps
 
   getShaders() {
-    return {
-      modules: [project32, mask3DUniforms],
-      inject: {
-        'vs:#decl': `
-          out vec3 vMask3DCommonPosition;
-        `,
-        'vs:#main-end': `
-          vMask3DCommonPosition = geometry.position.xyz;
-        `,
-        'fs:#decl': `
-          in vec3 vMask3DCommonPosition;
-        `,
-        'fs:DECKGL_FILTER_COLOR': `
-          float distanceToTarget = distance(vMask3DCommonPosition, mask3D.targetPosition);
-
-          // Discard fragments fully outside the highlight (beyond fade range)
-          if (distanceToTarget > mask3D.innerRadius + 0.75 * mask3D.fadeRange) {
-            discard;
-          }
-
-          // Fade to white between innerRadius and innerRadius + fadeRange
-          float fade = mask3D.fadeRange > 0.0
-            ? smoothstep(mask3D.innerRadius, mask3D.innerRadius + mask3D.fadeRange, distanceToTarget)
-            : 0.0;
-          color = vec4(mix(color.rgb, vec3(1.0), fade), color.a);
-        `,
-      },
-    }
+    return { plugins: [mask3DPlugin] }
   }
 
   // Project the target into common space each frame, since the common-space
@@ -96,13 +113,14 @@ export class Mask3DExtension extends LayerExtension {
     const viewport = (this.internalState?.viewport ||
       this.context.viewport) as LayerContext['viewport']
 
-    // Interpret the target in the view's default frame, ignoring the layer's own
-    // coordinateOrigin / modelMatrix (Tile3DLayer sets these per tile)
-    const commonTarget = this.projectPosition(targetPosition, {
-      fromCoordinateSystem: 'default',
-      fromCoordinateOrigin: [0, 0, 0],
-      modelMatrix: null,
-    } as Parameters<Layer['projectPosition']>[1])
+    // The shader's common positions are relative to an origin that depends on the layer's own
+    // coordinates (Tile3DLayer sets those per tile). Any point projected with and without the
+    // origin gives it, and the target is measured from there.
+    const absolute = this.projectPosition([0, 0, 0], { autoOffset: false })
+    const relative = this.projectPosition([0, 0, 0])
+    const commonTarget = viewport
+      .projectPosition(targetPosition)
+      .map((v, i) => v - (absolute[i] - relative[i])) as [number, number, number]
     const [unitsPerMeter] = viewport.getDistanceScales(targetPosition).unitsPerMeter
 
     this.setShaderModuleProps({
