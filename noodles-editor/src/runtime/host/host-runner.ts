@@ -7,7 +7,7 @@
 // one that read the timeline also re-runs when the time moves.
 
 import type { DocEdge, DocNode, EditorDoc } from '@noodles.gl/planner'
-import { OPERATOR_INDEX, outputKey, type RelShape } from '@noodles.gl/planner'
+import { isExpr, isRef, OPERATOR_INDEX, outputKey, type RelShape } from '@noodles.gl/planner'
 import { applySerializedFieldValue, type Field, ListField } from '../../noodles/fields'
 import type { KeyType } from '../../noodles/keys-store'
 import { type IOperator, type Operator, opTypes } from '../../noodles/operators'
@@ -114,7 +114,13 @@ export class HostRunner {
 
     const opOf = new Map(doc.nodes.map(n => [n.id, n.op]))
     const byOp = (id: string) => opOf.get(id)
+    // Parameters whose value the scalar program computes: keyframed, an expression, or a reference
     const keyed = new Set((doc.timeline?.tracks ?? []).map(t => t.target))
+    for (const node of hosts) {
+      for (const [name, value] of Object.entries(node.params)) {
+        if (isExpr(value) || isRef(value)) keyed.add(`${node.id}.${name}`)
+      }
+    }
     const failed = new Set<string>()
     for (const node of order(hosts, doc.edges)) {
       const entry = this.entry(node)
@@ -143,11 +149,17 @@ export class HostRunner {
         report.errors.push({ nodeId: node.id, message: 'skipped: an input failed' })
         continue
       }
-      const read: unknown[] = await Promise.all(
+      const fail = (error: unknown) => {
+        failed.add(node.id)
+        entry.outputs = undefined
+        report.errors.push({ nodeId: node.id, message: (error as Error).message })
+      }
+      // Rows that can't be read (a filter whose expression doesn't compile) are this node's error
+      const read: unknown[] | undefined = await Promise.all(
         fields.map(async ([name, field]) => {
           const edges = into(name)
           if (edges.length === 0) {
-            // A keyframed parameter is its track's value at the playhead.
+            // A keyframed or computed parameter is its value at the playhead.
             const key = `${node.id}.${name}`
             const value = keyed.has(key) ? inputs.slots.get(key) : node.params[name]
             return withTrackedParts(value, key, keyed, inputs.slots)
@@ -155,7 +167,11 @@ export class HostRunner {
           const values = await Promise.all(edges.map(edgeValue))
           return field instanceof ListField ? values : values[0]
         })
-      )
+      ).catch(error => {
+        fail(error)
+        return undefined
+      })
+      if (!read) continue
       const waiting = (v: unknown) => v === PENDING || (Array.isArray(v) && v.includes(PENDING))
       const upstreamPending = fields.some(([name]) => into(name).some(e => failed.has(e.source)))
       if (read.some(waiting) || upstreamPending) {
@@ -198,9 +214,7 @@ export class HostRunner {
         entry.timed = readsTimeline(op.id) && codeReadsTime(node)
         report.ran.push(node.id)
       } catch (error) {
-        failed.add(node.id)
-        entry.outputs = undefined
-        report.errors.push({ nodeId: node.id, message: (error as Error).message })
+        fail(error)
       }
     }
     return report

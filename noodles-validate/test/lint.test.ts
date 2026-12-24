@@ -272,6 +272,12 @@ describe('validateProject', () => {
         )
       })
       assert.deepEqual(rules(list), [])
+      // A Code node's data is a list too
+      const code = project(p => {
+        p.nodes.push(node('a', 'number'), node('b', 'number'), node('js', 'CodeOp', { code: [''] }))
+        p.edges.push(edge('a', 'out', 'js', 'par:data'), edge('b', 'out', 'js', 'par:data'))
+      })
+      assert.deepEqual(rules(code), [])
       const twice = project(p => {
         p.nodes.push(node('a', 'number'), node('b', 'number'))
         p.edges.push(edge('a', 'out', 'n4', 'par:opacity'), edge('b', 'out', 'n4', 'par:opacity'))

@@ -1037,7 +1037,8 @@
         "data": {
           "kind": "field",
           "default": [],
-          "portType": "value"
+          "portType": "value",
+          "multi": true
         },
         "code": {
           "kind": "field",
@@ -6871,7 +6872,8 @@
         "extensions": {
           "kind": "field",
           "default": [],
-          "portType": "value"
+          "portType": "value",
+          "multi": true
         }
       }
     },

@@ -12,6 +12,7 @@
 
 import type { Layer } from '@deck.gl/core'
 import {
+  type Clock,
   canonicalJson,
   type DocNode,
   type EditorDoc,
@@ -124,6 +125,9 @@ function structureKey(graph: Graph): string {
   )
   return canonicalJson({ nodes: graph.nodes, functions: graph.functions, specs })
 }
+
+/** Rows DuckDB can read: a relation, or a query in parentheses. `hash` changes when they can. */
+type Readable = { ref: string; shape: RelationShape; hash: string }
 
 /**
  * What the engine needs of a runtime: a ProgramRuntime in this thread (tests, Node), or the
@@ -673,23 +677,37 @@ export class Engine {
 
   private async run(): Promise<void> {
     if (!this.lowered) return
-    // Host operators the planner reads (a geocoder whose location a query binds, a CodeOp
-    // whose rows a layer draws) first; the ones that read planner output wait for the second
-    // pass.
-    await this.runHost(false)
-    if (await this.bridgeHostTables()) this.lower()
-    const lowered = this.lowered
-    if (!lowered) return
-    const key = structureKey(lowered.graph)
-    const structural = key !== this.structure
-    if (structural) await this.registerAssets()
     const fps = this.doc?.timeline?.fps ?? 30
-    const clock = {
+    const clock: Clock = {
       T: this.time,
       F: Math.round(this.time * fps),
       MX: this.pointer?.x ?? 0,
       MY: this.pointer?.y ?? 0,
     }
+    // The first pass reads this document's parameters, not the last run's
+    this.slots = parameterValues(this.lowered, clock, this.hostValues()).slots
+    // Host operators the planner reads (a geocoder whose location a query binds, a CodeOp
+    // whose rows a layer draws) first; the ones that read planner output wait for the second
+    // pass.
+    await this.runHost(false)
+    if (await this.bridgeHostTables()) this.lower()
+    await this.runPlanner(clock)
+    // A host operator that reads planner output can hand rows back to it (a query into a CodeOp
+    // into a layer): what reads those rows runs again. A chain of them takes a pass for each.
+    for (let passes = this.doc?.nodes.length ?? 0; passes > 0; passes--) {
+      if (!(await this.bridgeHostTables())) break
+      this.lower()
+      await this.runPlanner(clock)
+    }
+  }
+
+  /** The planner's run, then the host operators that read what it computed. */
+  private async runPlanner(clock: Clock): Promise<void> {
+    const lowered = this.lowered
+    if (!lowered) return
+    const key = structureKey(lowered.graph)
+    const structural = key !== this.structure
+    if (structural) await this.registerAssets()
     const { values, slots } = parameterValues(lowered, clock, this.hostValues())
     this.slots = slots
     if (structural) {
@@ -812,9 +830,7 @@ export class Engine {
         }
         // Features (a GeoJSON file's, a geometry node's) reach a host operator as a
         // FeatureCollection, as Noodles' GeoJSON values were; any other relation as rows
-        const rel = this.runtime.program()?.relations.find(r => r.id === ir)
-        const geo = rel?.shape.columns.some(c => c.name === 'geom' && /^GEOMETRY/i.test(c.duckType))
-        return geo ? this.featuresOf(ir) : this.rowsOf(ir)
+        return this.rowsAt(ir)
       },
       slots: this.slots,
       time: this.time,
@@ -823,6 +839,22 @@ export class Engine {
     })
     this.hostErrors = report.errors
     if (afterPlanner) this.emit()
+  }
+
+  /**
+   * A planner node's rows for a host operator: its relation's, or for a node that has none of its
+   * own (a filter, an attribute, a file no layer draws), those of its SQL.
+   */
+  private async rowsAt(nodeId: string): Promise<unknown> {
+    const own = this.runtime.program()?.relations.find(r => r.id === nodeId)
+    const from = own
+      ? { ref: own.ref, shape: own.shape, hash: own.hash }
+      : await this.runtime
+          .nodeSql(nodeId)
+          .then(rows => rows && { ref: `(${rows.sql})`, shape: rows.shape, hash: rows.hash })
+    if (!from) return PENDING
+    const geo = from.shape.columns.some(c => c.name === 'geom' && /^GEOMETRY/i.test(c.duckType))
+    return geo ? this.featuresOf(from) : this.rowsOf(from)
   }
 
   private readonly aggregates = new Map<string, Promise<Record<string, unknown> | undefined>>()
@@ -855,9 +887,7 @@ export class Engine {
   private readonly features = new Map<string, Promise<GeoJSON.FeatureCollection>>()
 
   /** A features relation as GeoJSON, read once per relation hash. */
-  private featuresOf(relationId: string): Promise<GeoJSON.FeatureCollection> | typeof PENDING {
-    const rel = this.runtime.program()?.relations.find(r => r.id === relationId)
-    if (!rel) return PENDING
+  private featuresOf(rel: Readable): Promise<GeoJSON.FeatureCollection> {
     let fc = this.features.get(rel.hash)
     if (!fc) {
       fc = this.runtime
@@ -889,10 +919,9 @@ export class Engine {
     if (!rel) return undefined
     const loaded = this.loadedRows.get(rel.hash)
     if (loaded) return loaded
-    const pending = this.rowsOf(rel.id)
-    if (pending !== PENDING) {
-      void pending.then(rows => this.loadedRows.set(rel.hash, rows)).catch(() => undefined)
-    }
+    void this.rowsOf(rel)
+      .then(rows => this.loadedRows.set(rel.hash, rows))
+      .catch(() => undefined)
     return undefined
   }
 
@@ -901,13 +930,12 @@ export class Engine {
    * so an unchanged relation is not read again; DuckDB's BIGINTs become numbers, as the rows
    * Noodles operators were written for had.
    */
-  private rowsOf(relationId: string): Promise<unknown[]> | typeof PENDING {
-    const rel = this.runtime.program()?.relations.find(r => r.id === relationId)
-    if (!rel) return PENDING
+  private rowsOf(rel: Readable): Promise<unknown[]> {
     let rows = this.rows.get(rel.hash)
     if (!rows) {
       rows = this.runtime.relationRows(rel.ref, rel.shape.vectors).then(jsRows)
       this.rows.set(rel.hash, rows)
+      rows.catch(() => this.rows.delete(rel.hash))
     }
     return rows
   }

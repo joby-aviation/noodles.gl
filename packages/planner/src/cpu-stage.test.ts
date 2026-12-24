@@ -86,6 +86,11 @@ describe('toUint8Color', () => {
     expect([...out]).toEqual([255, 0, 0, 128, 0, 255, 0, 128]);
   });
 
+  it('keeps the alpha of a four-component color, as the GPU path does', () => {
+    const out = toUint8Color(new Float32Array([1, 0, 0, 0.2, 0, 1, 0, 1]), 4, 2);
+    expect([...out]).toEqual([255, 0, 0, 51, 0, 255, 0, 255]);
+  });
+
   it('maps NaN to 0 rather than leaving it undefined', () => {
     const out = toUint8Color(new Float32Array([NaN, 0.5, 1]), 3, 1);
     expect(out[0]).toBe(0);

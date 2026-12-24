@@ -641,6 +641,60 @@ describe('DeckLayerBuilder per-row channels', () => {
     expect(build('polygon', {}, { stroked: true })[1].getWidth).toBe(1)
   })
 
+  it('closes and turns every ring of an extruded polygon, for its walls and their lighting', () => {
+    // A square with a square hole, then a triangle: 11 vertices, each ring's last left open
+    const xy = [0, 0, 9, 0, 9, 9, 0, 9, 3, 3, 3, 6, 6, 6, 6, 3, 20, 0, 29, 0, 20, 9]
+    const input = (extruded: boolean) => ({
+      id: 'it',
+      kind: 'polygon' as const,
+      data,
+      bindings: [
+        { channel: 'position', attribute: 'P' },
+        { channel: 'elevation', attribute: 'H' },
+      ],
+      props: { extruded },
+    })
+    const data = {
+      rows: 11,
+      attributes: new Map([
+        ['P', { data: new Float32Array(xy), width: 2 }],
+        ['H', { data: Float32Array.from({ length: 11 }, (_, i) => (i < 8 ? 5 : 7)), width: 1 }],
+      ]),
+      starts: new Uint32Array([0, 8]),
+      rings: new Uint32Array([0, 4, 8]),
+      strings: new Map(),
+      evalMs: 0,
+      code: '',
+    }
+    const builder = new DeckLayerBuilder()
+    const draw = (extruded: boolean) => {
+      const [layer] = builder.build([input(extruded) as never]).get('it') ?? []
+      return layer.props.data as unknown as {
+        startIndices: Uint32Array
+        attributes: Record<string, { value: ArrayLike<number> }>
+      }
+    }
+    const vertex = (d: ReturnType<typeof draw>, i: number) =>
+      Array.from(d.attributes.getPolygon.value).slice(i * 3, i * 3 + 2)
+    const walls = draw(true)
+    expect(Array.from(walls.startIndices)).toEqual([0, 10])
+    expect([4, 9, 13].map(i => vertex(walls, i))).toEqual([
+      [0, 0],
+      [3, 3],
+      [20, 0],
+    ])
+    // The outlines ran counterclockwise and the hole clockwise: each is turned, for its lighting
+    expect([1, 6, 11].map(i => vertex(walls, i))).toEqual([
+      [0, 9],
+      [6, 3],
+      [20, 9],
+    ])
+    expect(Array.from(walls.attributes.getElevation.value).slice(9)).toEqual([5, 7, 7, 7, 7])
+    // Turning walls off and on again rebuilds the shape from the same rows
+    expect(Array.from(draw(false).startIndices)).toEqual([0, 8])
+    expect(Array.from(draw(true).startIndices)).toEqual([0, 10])
+  })
+
   it('gives each label its own border, or the constant one', () => {
     const [text] = build(
       'text',

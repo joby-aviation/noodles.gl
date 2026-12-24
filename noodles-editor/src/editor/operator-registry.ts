@@ -55,7 +55,7 @@ const param = (p: ParamDef, op: OpDef) => {
     ...(p.options && { options: p.options.map(o => o.value) }),
     ...(p.portType && { portType: p.portType }),
     // A deck operator's list takes several edges, in order: a Switch Value's values
-    ...(DECK_OP_INDEX.get(op.type)?.lists?.includes(p.name) && { multi: true }),
+    ...((p.multi || DECK_OP_INDEX.get(op.type)?.lists?.includes(p.name)) && { multi: true }),
   }
 }
 
