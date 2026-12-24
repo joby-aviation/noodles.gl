@@ -4,7 +4,7 @@ import {
   LayerExtension,
   type UpdateParameters,
 } from '@deck.gl/core'
-import type { ShaderPass } from '@luma.gl/shadertools'
+import type { ShaderModule } from '@luma.gl/shaders'
 
 type Uniforms = { [uniform: string]: number | number[] }
 
@@ -12,7 +12,10 @@ type FilterColorExtensionProps = {
   [shaderName: string]: Uniforms
 }
 
-type FilterColorExtensionOptions = ShaderPass
+// A luma.gl effect made of one color filter, such as `brightnessContrast`
+type FilterColorExtensionOptions = ShaderModule & {
+  passes?: readonly { readonly filter?: boolean }[]
+}
 
 // Extension for applying luma.gl shader effects to deck.gl layers.
 // Supports brightness/contrast, vibrance, hue/saturation, sepia, and other color effects.
@@ -20,7 +23,7 @@ type FilterColorExtensionOptions = ShaderPass
 // @example
 // ```typescript
 // // Single brightness/contrast effect
-// import {brightnessContrast} from '@luma.gl/effects';
+// import {brightnessContrast} from '@luma.gl/engine/effects';
 //
 // new Tiles3DLayer({
 //   extensions: [new FilterColorExtension(brightnessContrast)],
@@ -31,7 +34,7 @@ type FilterColorExtensionOptions = ShaderPass
 // });
 //
 // // Multiple effects with vibrance and hue/saturation
-// import {brightnessContrast, vibrance, hueSaturation} from '@luma.gl/effects';
+// import {brightnessContrast, vibrance, hueSaturation} from '@luma.gl/engine/effects';
 //
 // new ScatterplotLayer({
 //   extensions: [
@@ -45,7 +48,7 @@ type FilterColorExtensionOptions = ShaderPass
 // });
 //
 // // Sepia effect
-// import {sepia} from '@luma.gl/effects';
+// import {sepia} from '@luma.gl/engine/effects';
 //
 // new TileLayer({
 //   extensions: [new FilterColorExtension(sepia)],
@@ -71,14 +74,22 @@ export class FilterColorExtension extends LayerExtension<FilterColorExtensionOpt
     const shaderModule = extension.opts
 
     return {
-      modules: [shaderModule],
-      inject: {
-        'fs:DECKGL_FILTER_COLOR': `
-          // TODO: Add texSize to geometry struct? Where to populate from?
-          // TODO: Why does doubling geometry.uv help?
-          color = ${shaderModule.name}_filterColor_ext(color, vec2(0., 0.), geometry.uv * 2.0);
-        `,
-      },
+      plugins: [
+        {
+          name: `filter-color-${shaderModule.name}`,
+          module: shaderModule,
+          injections: {
+            // TODO: Add texSize to geometry struct? Where to populate from?
+            // TODO: Why does doubling geometry.uv help?
+            'glsl:fs:DECKGL_FILTER_COLOR': `
+              color = ${shaderModule.name}_filterColor_ext(color, vec2(0., 0.), geometry.uv * 2.0);
+            `,
+            'wgsl:fs:DECKGL_FILTER_COLOR': `
+              *color = ${shaderModule.name}_filterColor_ext(*color, vec2<f32>(0.0), geometry.uv * 2.0);
+            `,
+          },
+        },
+      ],
     }
   }
 

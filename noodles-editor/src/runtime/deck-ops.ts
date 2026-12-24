@@ -5,7 +5,7 @@
 // operator classes of the same name, keeping their parameter names, so a document's values
 // carry over as they are.
 
-import { fitBounds } from '@math.gl/web-mercator'
+import { fitBounds } from '@math.gl/geospatial/web-mercator'
 import {
   type OpDef,
   type ParamDef,
@@ -532,7 +532,14 @@ export const DECK_OPS: DeckOp[] = [
       // Degrees per mesh cell for flat features drawn on the globe: smaller is more detailed
       num('resolution', 10, { min: 1, max: 90, step: 1 }),
     ],
-    { latitude: 40.7128, longitude: -74.006, zoom: 12, bearing: 0, pitch: 0 }
+    { latitude: 40.7128, longitude: -74.006, zoom: 12, bearing: 0, pitch: 0 },
+    // deck counts cells around the globe; the parameter is a cell's size in degrees
+    ({ resolution, ...p }, id) => ({
+      type: 'GlobeView',
+      id,
+      ...p,
+      resolution: 360 / (Number(resolution) || 10),
+    })
   ),
   viewOp(
     'orbit-view',
@@ -1040,26 +1047,30 @@ export const DECK_OPS: DeckOp[] = [
           provider === 'Cesium'
             ? 'https://assets.ion.cesium.com/242005/tileset.json'
             : 'https://tile.googleapis.com/v1/3dtiles/root.json'
-        const { CesiumIonLoader, Tiles3DLoader } = await import('@loaders.gl/3d-tiles')
+        const url = String(tilesetUrl || fallback)
+        // Cesium ion's assets endpoint gives the tileset's URL and the credential its tiles need
+        const ion =
+          provider === 'Cesium'
+            ? await (await import('@loaders.gl/tiles-3d/3d-tiles')).resolveCesiumIonTileset(
+                cesiumToken,
+                url.match(/\/([0-9]+)\/tileset\.json/)?.[1]
+              )
+            : undefined
         return {
           ...layerOf('Tile3DLayer', id, rest),
-          data: tilesetUrl || fallback,
-          loader: provider === 'Cesium' ? CesiumIonLoader : Tiles3DLoader,
+          data: ion?.url ?? url,
           loadOptions:
             provider === 'Google'
-              ? { fetch: { headers: { 'X-GOOG-API-KEY': googleKey } } }
-              : provider === 'Cesium'
-                ? { tileset: { throttleRequests }, 'cesium-ion': { accessToken: cesiumToken } }
+              ? { core: { fetch: { headers: { 'X-GOOG-API-KEY': googleKey } } } }
+              : ion
+                ? { tileset: { throttleRequests }, core: { credentials: ion.credentials } }
                 : null,
-          onTilesetLoad: (tileset: {
-            maximumMemoryUsage: number
-            setProps(p: Record<string, unknown>): void
-          }) => {
-            tileset.maximumMemoryUsage = Number(maxMemoryUsage)
+          onTilesetLoad: (tileset: { setProps(p: Record<string, unknown>): void }) => {
             tileset.setProps({
               throttleRequests,
               maximumScreenSpaceError: maxScreenSpaceError,
-              maximumMemoryUsage: maxMemoryUsage,
+              // The parameter is in megabytes
+              cacheBytes: Number(maxMemoryUsage) * 1024 * 1024,
             })
           },
           _subLayerProps: flatLighting ? { scenegraph: { _lighting: 'flat' } } : undefined,

@@ -1,7 +1,7 @@
 import {
   FirstPersonView,
   type FirstPersonViewProps,
-  _GlobeView as GlobeView,
+  GlobeView,
   type GlobeViewProps,
   MapView,
   type MapViewProps,

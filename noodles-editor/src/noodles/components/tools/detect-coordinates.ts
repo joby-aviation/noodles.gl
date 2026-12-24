@@ -1,4 +1,4 @@
-import { fitBounds } from '@math.gl/web-mercator'
+import { fitBounds } from '@math.gl/geospatial/web-mercator'
 import { autoType, csvParse, tsvParse } from 'd3'
 import type { Geometry, Position } from 'geojson'
 import { parseWkt } from '../../../utils/wkt'

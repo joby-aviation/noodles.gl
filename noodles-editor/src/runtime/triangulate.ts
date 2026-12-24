@@ -13,7 +13,7 @@
  * difference is invisible, and that is the case this is built for.
  */
 
-import { earcut } from '@math.gl/polygon'
+import { earcut } from '@math.gl/geometry/polygon'
 
 export interface Triangulation {
   /** Indices into the layer's vertex rows, three per triangle. */

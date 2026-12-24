@@ -346,7 +346,7 @@ describe('deck operators', () => {
       getKeysStore().setBrowserKey('googleMaps', 'g.two')
       expect((await runner.run(tiles, inputs())).ran).toEqual(['/tiles'])
       expect(runner.output('/tiles', 'layer')).toMatchObject({
-        loadOptions: { fetch: { headers: { 'X-GOOG-API-KEY': 'g.two' } } },
+        loadOptions: { core: { fetch: { headers: { 'X-GOOG-API-KEY': 'g.two' } } } },
       })
     } finally {
       useKeysStore.setState({ browserKeys: {} })

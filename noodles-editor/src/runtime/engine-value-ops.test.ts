@@ -1,6 +1,6 @@
 // The operators that replaced the last small Noodles classes, run by the engine: a camera fit
 // computed in DuckDB, props added to a planner layer, merged objects, and the pointer.
-import { fitBounds } from '@math.gl/web-mercator'
+import { fitBounds } from '@math.gl/geospatial/web-mercator'
 import type { DocEdge, DocNode, EditorDoc } from '@noodles.gl/planner'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { instantiateLayer, instantiateWidget } from '../noodles/utils/instantiate-vis'

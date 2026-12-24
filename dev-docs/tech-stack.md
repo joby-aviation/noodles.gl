@@ -16,9 +16,9 @@
 
 ### Visualization & Mapping
 
-- **Deck.gl** - WebGL-powered data visualization framework
+- **Deck.gl** - GPU data visualization framework (version 10.x)
 - **MapLibre GL** - Open-source mapping library
-- **luma.gl** - WebGL rendering engine (version 8.x)
+- **luma.gl** - GPU rendering engine (version 10.x)
 - **D3.js** - Data manipulation and visualization utilities
 
 ### Geospatial & Data Processing
