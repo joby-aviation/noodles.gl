@@ -12,6 +12,7 @@
 
 import type { Layer } from '@deck.gl/core'
 import {
+  type Clock,
   canonicalJson,
   type DocNode,
   type EditorDoc,
@@ -677,7 +678,7 @@ export class Engine {
   private async run(): Promise<void> {
     if (!this.lowered) return
     const fps = this.doc?.timeline?.fps ?? 30
-    const clock = {
+    const clock: Clock = {
       T: this.time,
       F: Math.round(this.time * fps),
       MX: this.pointer?.x ?? 0,
@@ -690,6 +691,18 @@ export class Engine {
     // pass.
     await this.runHost(false)
     if (await this.bridgeHostTables()) this.lower()
+    await this.runPlanner(clock)
+    // A host operator that reads planner output can hand rows back to it (a query into a CodeOp
+    // into a layer): what reads those rows runs again. A chain of them takes a pass for each.
+    for (let passes = this.doc?.nodes.length ?? 0; passes > 0; passes--) {
+      if (!(await this.bridgeHostTables())) break
+      this.lower()
+      await this.runPlanner(clock)
+    }
+  }
+
+  /** The planner's run, then the host operators that read what it computed. */
+  private async runPlanner(clock: Clock): Promise<void> {
     const lowered = this.lowered
     if (!lowered) return
     const key = structureKey(lowered.graph)

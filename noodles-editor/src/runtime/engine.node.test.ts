@@ -1,8 +1,10 @@
 // The engine's bridge from host operators to the planner: rows into DuckDB, layers to deck.
-import { type EditorDoc, registerOperator } from '@noodles.gl/planner'
+import { type DocNode, type EditorDoc, registerOperator } from '@noodles.gl/planner'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { type NodeDuck, openNodeDuck } from './__tests__/duckdb-node'
 import { Engine, type EngineHost } from './engine'
+import { registerHostOperators } from './host/host-ops'
+import { HostRunner } from './host/host-runner'
 
 let duck: NodeDuck
 beforeAll(async () => {
@@ -325,5 +327,83 @@ describe('Engine host bridge', () => {
     await engine.setDoc(project(4))
     await engine.settle()
     expect(levels).toEqual([3, 3, 4, 4])
+  })
+})
+
+describe('rows a Code node hands back to the planner', () => {
+  beforeAll(() => registerHostOperators())
+
+  /** Opens `project(3)`, then edits it to `project(5)`: the row count of `last` after each. */
+  const rowCounts = async (last: string, project: (count: number) => EditorDoc) => {
+    const engine = new Engine(duck, {
+      host: { runner: new HostRunner(), layer: d => d as never, widget: d => d, view: d => d },
+      registerFile: async (name, bytes) => duck.registerText(name, new TextDecoder().decode(bytes)),
+    })
+    const counts: unknown[] = []
+    for (const count of [3, 5]) {
+      await engine.setDoc(project(count))
+      await engine.settle()
+      const relation = engine.runtime.program()?.relations.find(r => r.id === `${last}#data`)
+      const rows = relation && (await engine.runtime.relationRows(relation.ref, []))
+      counts.push(rows?.length)
+    }
+    return counts
+  }
+  const at = { x: 0, y: 0 }
+  const drawn: DocNode[] = [
+    { ...at, id: 'dots', op: 'scatter', params: { position: '[lng, lat]' } },
+    { ...at, id: 'map', op: 'deck', params: { basemap: 'none' } },
+  ]
+  const drawnFrom = (source: string) => [
+    { id: 'rows', source, sourcePort: 'data', target: 'dots', targetPort: 'in' },
+    { id: 'layer', source: 'dots', sourcePort: 'out', target: 'map', targetPort: 'layers' },
+  ]
+
+  it('draws them when the code reads a query, through more than one Code node', async () => {
+    const code = 'return data.flat().map(d => ({ ...d }))'
+    const counts = await rowCounts('second', count => ({
+      version: 1,
+      name: 'chain',
+      nodes: [
+        {
+          ...at,
+          id: 'query',
+          op: 'sql',
+          params: { query: `SELECT range AS lng, range AS lat FROM range(${count})` },
+        },
+        { ...at, id: 'first', op: 'CodeOp', params: { code } },
+        { ...at, id: 'big', op: 'filter', params: { mode: 'expression', expression: 'lng >= 0' } },
+        { ...at, id: 'second', op: 'CodeOp', params: { code } },
+        ...drawn,
+      ],
+      edges: [
+        { id: 'a', source: 'query', sourcePort: 'out', target: 'first', targetPort: 'par:data' },
+        { id: 'b', source: 'first', sourcePort: 'data', target: 'big', targetPort: 'in' },
+        { id: 'c', source: 'big', sourcePort: 'out', target: 'second', targetPort: 'par:data' },
+        ...drawnFrom('second'),
+      ],
+    }))
+    expect(counts).toEqual([3, 5])
+  })
+
+  it("draws them when the code is a reference to another node's", async () => {
+    const counts = await rowCounts('reader', count => ({
+      version: 1,
+      name: 'referenced',
+      nodes: [
+        {
+          ...at,
+          id: 'source',
+          op: 'CodeOp',
+          params: {
+            code: `return Array.from({ length: ${count} }, (_, i) => ({ lng: i, lat: i }))`,
+          },
+        },
+        { ...at, id: 'reader', op: 'CodeOp', params: { code: { ref: 'source/code' } } },
+        ...drawn,
+      ],
+      edges: drawnFrom('reader'),
+    }))
+    expect(counts).toEqual([3, 5])
   })
 })
