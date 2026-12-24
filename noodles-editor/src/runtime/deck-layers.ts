@@ -88,6 +88,8 @@ type Binary = {
   outline?: { length: number; startIndices: Uint32Array; attributes: Record<string, unknown> }
   triangles?: number
   triangulateMs?: number
+  /** Polygons: built for walls, with every ring closed and turned. */
+  extruded?: boolean
 }
 
 /**
@@ -123,7 +125,7 @@ export class DeckLayerBuilder {
     for (const input of inputs) {
       if (!input.data || input.data.rows === 0) continue
       let binary = this.built.get(input.data)
-      if (!binary) {
+      if (!binary || binary.extruded !== isExtruded(input)) {
         binary = toBinary(input)
         this.built.set(input.data, binary)
         rebuilt++
@@ -171,6 +173,72 @@ function colors(
   alpha = 255
 ): Uint8Array | undefined {
   return a ? toUint8Color(a.data, a.width, rows, alpha) : undefined
+}
+
+/** Whether a layer draws walls. Its rows are the same either way, but walls change its rings. */
+const isExtruded = (input: ProgramLayerInput) =>
+  input.kind === 'polygon' ? input.props.extruded === true : undefined
+
+type VertexColumn = { value: Float32Array | Uint8Array; size: number; normalized?: boolean }
+
+/** Twice a ring's area, positive when it runs counterclockwise. */
+function ringArea(xyz: Float32Array | Uint8Array, from: number, to: number): number {
+  // Coordinates from the first vertex: the products of whole longitudes lose a building's area
+  const [x0, y0] = [xyz[from * 3], xyz[from * 3 + 1]]
+  let area = 0
+  for (let i = from + 1; i < to - 1; i++) {
+    const [x1, y1] = [xyz[i * 3] - x0, xyz[i * 3 + 1] - y0]
+    const [x2, y2] = [xyz[i * 3 + 3] - x0, xyz[i * 3 + 4] - y0]
+    area += x1 * y2 - x2 * y1
+  }
+  return area
+}
+
+/**
+ * Per-vertex columns as deck needs them for walls when it doesn't tessellate. Each ring's first
+ * vertex is repeated at its end, since deck draws a wall from each vertex to the next. Outlines
+ * run clockwise and holes counterclockwise, since deck lights the side of a wall on that basis.
+ */
+function wallRings(
+  columns: Record<string, VertexColumn>,
+  rows: number,
+  starts: Uint32Array,
+  rings: Uint32Array
+) {
+  const xyz = columns.getPolygon?.value
+  const outlines = new Set(starts)
+  // The row each vertex is copied from
+  const source = new Uint32Array(rows + rings.length)
+  for (let r = 0; r < rings.length; r++) {
+    const [from, to] = [rings[r], rings[r + 1] ?? rows]
+    const counterclockwise = xyz ? ringArea(xyz, from, to) > 0 : false
+    const turn = counterclockwise === outlines.has(from)
+    source[from + r] = from
+    source[to + r] = from
+    for (let i = 1; i < to - from; i++) source[from + r + i] = turn ? to - i : from + i
+  }
+  const attributes: Record<string, VertexColumn> = {}
+  for (const [name, column] of Object.entries(columns)) {
+    const { value, size } = column
+    const Typed = value.constructor as new (length: number) => typeof value
+    const out = new Typed(source.length * size)
+    for (let i = 0; i < source.length; i++) {
+      for (let k = 0; k < size; k++) out[i * size + k] = value[source[i] * size + k]
+    }
+    attributes[name] = { ...column, value: out }
+  }
+  // Every ring before a polygon adds one vertex to where it starts
+  let before = 0
+  const shifted = starts.map(start => {
+    while (before < rings.length && rings[before] < start) before++
+    return start + before
+  })
+  return {
+    attributes,
+    rows: source.length,
+    starts: shifted,
+    rings: rings.map((start, r) => start + r),
+  }
 }
 
 function toBinary(input: ProgramLayerInput): Binary {
@@ -232,12 +300,23 @@ function toBinary(input: ProgramLayerInput): Binary {
       put('getElevation', scalar('elevation'), 1)
       const lineColor = colors(attr(input, 'lineColor'), n)
       const lineWidth = scalar('lineWidth')
-      const tri = p ? triangulate(p, 3, n, starts, rings) : undefined
-      if (tri) at.indices = tri.indices
+      const extruded = isExtruded(input)
+      // The outline below closes its own rings
+      const shape = extruded
+        ? wallRings(at as Record<string, VertexColumn>, n, starts, rings)
+        : undefined
+      const [fillRows, fillStarts, fillRings] = shape
+        ? [shape.rows, shape.starts, shape.rings]
+        : [n, starts, rings]
+      const corners = shape ? (shape.attributes.getPolygon?.value as Float32Array) : p
+      const tri = corners ? triangulate(corners, 3, fillRows, fillStarts, fillRings) : undefined
+      const fill: Record<string, unknown> = shape ? shape.attributes : at
+      if (tri) fill.indices = tri.indices
       return {
         length: starts.length,
-        startIndices: starts,
-        attributes: at,
+        extruded,
+        startIndices: fillStarts,
+        attributes: fill,
         // The same vertex array, cut at every ring instead of every polygon.
         outline: p
           ? {
