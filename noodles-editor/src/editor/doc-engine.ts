@@ -290,6 +290,16 @@ export async function whenShown(timeoutMs = 15_000): Promise<boolean> {
 }
 
 /**
+ * Whether the view shows the store's document as it is now: the engine finished with it (drew
+ * it, or failed) and the view committed what it drew. Unlike `whenShown`, it only looks.
+ */
+export function isShown(store: DocStore): boolean {
+  const { status, vis } = state
+  if (status.kind !== 'drawn' && status.kind !== 'failed') return false
+  return status.loadId === store.get().loadId && (!vis || vis === lastCommitted)
+}
+
+/**
  * Run the store's document on the engine until the returned function is called. Edits and
  * playhead moves are passed on as they happen; the engine decides what each one costs.
  *

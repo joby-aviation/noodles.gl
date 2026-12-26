@@ -629,7 +629,11 @@ export async function compileProgram(
   };
   for (const n of graph.nodes) {
     if (!live.has(n.id) || relationIds.has(n.id)) continue;
-    try { nodes[n.id].columns = columnsAt(n.id); } catch { /* a failed input already reported */ }
+    try {
+      nodes[n.id].columns = columnsAt(n.id);
+      // A kept node no layer draws has rows to read too
+      if (isRowwise(n) && relations.has(rootOf(n.id))) nodes[n.id].relation ??= rootOf(n.id);
+    } catch { /* a failed input already reported */ }
   }
 
   // --- parameter routes -----------------------------------------------------

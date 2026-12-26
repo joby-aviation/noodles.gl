@@ -75,6 +75,37 @@ describe('HostRunner', () => {
     expect(runner.output('/bitmap', 'layer')).toMatchObject({ opacity: 0.8 })
   })
 
+  it('reports an input that cannot be read on its node, and runs the others', async () => {
+    const at = { x: 0, y: 0 }
+    const project: EditorDoc = {
+      version: 1,
+      name: 'unreadable',
+      nodes: [
+        { ...at, id: 'rows', op: 'sql', params: { query: 'SELECT 1 AS n' } },
+        { ...at, id: 'reader', op: 'CodeOp', params: { code: 'return data' } },
+        { ...at, id: 'after', op: 'CodeOp', params: { code: 'return data' } },
+        { ...at, id: 'other', op: 'CodeOp', params: { code: 'return [1]' } },
+      ],
+      edges: [
+        { id: 'a', source: 'rows', sourcePort: 'out', target: 'reader', targetPort: 'par:data' },
+        { id: 'b', source: 'reader', sourcePort: 'data', target: 'after', targetPort: 'par:data' },
+      ],
+    }
+    const runner = new HostRunner()
+    const read = { ...inputs(), planner: () => Promise.resolve([{ n: 1 }]) }
+    expect((await runner.run(project, read)).errors).toEqual([])
+    expect(runner.output('reader', 'data')).toBeDefined()
+
+    const unreadable = { ...inputs(), planner: () => Promise.reject(new Error('no such column')) }
+    const report = await runner.run(project, unreadable)
+    expect(report.errors).toEqual([
+      { nodeId: 'reader', message: 'no such column' },
+      { nodeId: 'after', message: 'skipped: an input failed' },
+    ])
+    expect(report.reused).toEqual(['other'])
+    expect(runner.output('reader', 'data')).toBeUndefined()
+  })
+
   it('reads a wired parameter from the scalar program', async () => {
     const runner = new HostRunner()
     await runner.run(doc(1, true), inputs({ '/level.out': 0.25 }))
@@ -136,6 +167,15 @@ describe('HostRunner', () => {
     await runner.run(wired('return { onHover: () => 2 }'), inputs())
     const second = runner.output('/props', 'layer') as { onHover: () => number }
     expect(second.onHover()).toBe(2)
+  })
+
+  it("reads a deck operator's expression and referenced parameters as their values", async () => {
+    const runner = new HostRunner()
+    const project = doc(1)
+    project.nodes[1].params.opacity = { expr: "ch('/level/value') * 2" }
+    project.nodes[1].params.desaturate = { ref: '/level/value' }
+    await runner.run(project, inputs({ '/bitmap.opacity': 0.5, '/bitmap.desaturate': 0.25 }))
+    expect(runner.output('/bitmap', 'layer')).toMatchObject({ opacity: 0.5, desaturate: 0.25 })
   })
 
   // #893: a view's camera keyframed part by part

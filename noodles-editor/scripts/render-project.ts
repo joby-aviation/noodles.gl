@@ -255,13 +255,19 @@ export async function render(
           (window as unknown as Page).__noodles?.openProject?.(id, { project, files }),
         { id, project, files }
       )
-      await tab.waitForFunction(
-        () => (window as unknown as Page).__noodles?.canExport?.() === true,
-        null,
-        {
-          timeout: 120_000,
-        }
+      // A reload here would drop the project, and the wait would carry on in the empty page
+      const reloaded = new Promise<never>((_, reject) =>
+        tab.once('load', () => reject(new Error('The page navigated while opening the project')))
       )
+      reloaded.catch(() => {})
+      await Promise.race([
+        reloaded,
+        tab.waitForFunction(
+          () => (window as unknown as Page).__noodles?.canExport?.() === true,
+          null,
+          { timeout: 120_000 }
+        ),
+      ])
       const request = {
         startTime: options.startTime,
         endTime: options.endTime,

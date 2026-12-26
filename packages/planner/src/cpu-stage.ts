@@ -156,7 +156,8 @@ export function toUint8Color(src: Float32Array, width: number, rows: number, alp
       const v = width > c ? src[i * width + c] : 0;
       out[i * 4 + c] = Math.max(0, Math.min(255, Math.round(v * 255)));
     }
-    out[i * 4 + 3] = alpha;
+    const a = width > 3 ? src[i * width + 3] : 1;
+    out[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(a * alpha)));
   }
   return out;
 }

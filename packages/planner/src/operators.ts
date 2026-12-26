@@ -92,6 +92,8 @@ export interface ParamDef {
   /** Offer a `par:<name>` handle so a number output can drive it. */
   port?: boolean;
   /** What a `par:` handle accepts. Defaults to `number`. */
+  /** Takes several wires, in order: a list. */
+  multi?: boolean;
   portType?: PortType;
   /** For a `value` parameter handle, the one kind of value it takes (a map style's). */
   portShape?: ValueShape;

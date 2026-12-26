@@ -7,6 +7,8 @@
 // - openProject() and renderVideo(): open a project from its files and render it, for a page
 //   opened with ?headless=true or ?externalControl=true.
 
+import { isShown } from '../editor/doc-engine'
+import { docStore } from '../editor/doc-store'
 import { memoryProjectStore } from '../noodles/utils/memory-project-store'
 import type { NoodlesProjectJSON } from '../noodles/utils/serialization'
 import { getVideoExporter, type VideoExportRequest } from './video-export'
@@ -99,9 +101,14 @@ export async function openProject(
   return { route }
 }
 
-/** Whether the editor can export now: it is mounted and registered its exporter. */
+/**
+ * Whether the editor can export now: it registered its exporter and shows the project on the
+ * canvas an export records. A basemap comes with the first drawn document and brings its own
+ * canvas, so an export started before that would record one about to be replaced.
+ */
 export function canExport(): boolean {
-  return getVideoExporter() !== null
+  if (!getVideoExporter() || !isShown(docStore())) return false
+  return !!(window as { __deckCanvas?: HTMLCanvasElement }).__deckCanvas
 }
 
 export type RenderResult =

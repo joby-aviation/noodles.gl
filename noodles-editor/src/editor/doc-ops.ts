@@ -88,9 +88,10 @@ export function portShape(
   return (side === 'in' ? def.inputs : def.outputs).find(p => p.name === port)?.shape
 }
 
-/** A deck operator's list parameter, which takes several wires in order: a Switch Value's values. */
+/** A parameter that takes several wires in order: a Switch Value's values, a Code node's data. */
 export const isListParam = (op: string, param: string): boolean =>
-  !!DECK_OP_INDEX.get(op)?.lists?.includes(param)
+  !!DECK_OP_INDEX.get(op)?.lists?.includes(param) ||
+  !!OPERATOR_INDEX.get(op)?.params.find(p => p.name === param)?.multi
 
 export function isMulti(doc: EditorDoc, nodeId: string, port: string): boolean {
   const node = doc.nodes.find(n => n.id === nodeId)

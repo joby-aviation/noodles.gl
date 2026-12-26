@@ -482,7 +482,7 @@ export class ProgramRuntime {
     return {
       sql,
       shape: { columns: relation.shape.columns, vectors },
-      hash: `${relation.hash}:${lowered.map(n => n.id).join(',')}:${values.join(',')}`,
+      hash: `${relation.hash}:${sql}:${values.join(',')}`,
     }
   }
 
