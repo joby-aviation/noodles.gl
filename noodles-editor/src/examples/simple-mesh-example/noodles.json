@@ -91,7 +91,7 @@
       "y": 104,
       "params": {
         "name": "orientation",
-        "expression": "[0, random() * 180, 0]"
+        "expression": "[0, category(name, 180), 0]"
       }
     },
     {

@@ -7,7 +7,7 @@ This example places 3D mesh objects at each BART station location, with each mes
 - **`data-source`** (File) loads the BART station JSON from the deck.gl data repo
 - **`position`** (Attribute Create) writes `position` as `[item(coordinates, 0.0), item(coordinates, 1.0)]`
 - **`color`** (Attribute Create) writes `color` as `[sqrt(exits), 140, 0]`, so busier stations have more red
-- **`orientation`** (Attribute Create) writes `orientation` as `[0, random() * 180, 0]` for a random rotation
+- **`orientation`** (Attribute Create) writes `orientation` as `[0, category(name, 180), 0]`, so each station keeps its own angle
 - **`mesh-layer`** (Simple Mesh Layer) draws the deck.gl `humanoid_quad.obj` mesh with `position: "position"`, `color: "(color) / 255.0"`, `orientation: "orientation"` and `sizeScale: 30`
 - **`deck`** (Deck) holds the Carto Positron basemap and the camera over San Francisco (pitch 30)
 
