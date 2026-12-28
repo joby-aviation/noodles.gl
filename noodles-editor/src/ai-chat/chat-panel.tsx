@@ -67,6 +67,7 @@ import {
   onDeviceNoticeDismissed,
   SLOW_REPLY_MS,
 } from './on-device-notice'
+import { composeReply } from './reply-summary'
 import { createTurnStore, type PermissionPrompt } from './turn-state'
 import type { Message } from './types'
 
@@ -655,11 +656,23 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
         toolCallCount: response.toolCalls?.length ?? 0,
       })
 
+      // The run's edits are on the document already, so the assistant could read what they
+      // did; they stay only once the user accepts them
+      const after = docStore().get().doc
+
       // An aborted run still returns whatever it had produced, which is worth
-      // keeping — the user stopped it, they did not undo it
+      // keeping — the user stopped it, they did not undo it. A run that ended without
+      // words gets a reply saying what it changed.
       const assistantMessage: Message = {
         role: 'assistant',
-        content: response.message || '(stopped)',
+        content: composeReply({
+          text: response.message,
+          aborted: run.signal.aborted,
+          hitStepLimit: response.hitStepLimit ?? false,
+          toolCalls: response.toolCalls ?? [],
+          before: runMark.doc,
+          after,
+        }),
         // Kept so the next turn can answer "why did you do that?" — see
         // MessageToolUse for why the results themselves are not kept
         toolUses: response.toolCalls?.map(call => ({
@@ -671,9 +684,6 @@ export const ChatPanel: FC<ChatPanelProps> = ({ onClose, isVisible, initialMessa
 
       setMessages(prev => [...prev, assistantMessage])
 
-      // The run's edits are on the document already, so the assistant could read what they
-      // did; they stay only once the user accepts them
-      const after = docStore().get().doc
       if (after !== runMark.doc) {
         const made = createProposal(runMark, after)
         if (made.lines.length > 0) {

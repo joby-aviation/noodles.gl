@@ -114,6 +114,9 @@ export interface AgentRunResult {
   usage: AgentUsage
   stopReason: StopReason
   steps: number
+  // The run used every step it had while the model still wanted tools, so its work may be
+  // unfinished
+  hitStepLimit: boolean
 }
 
 export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> {
@@ -149,7 +152,16 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
 
   while (steps < maxSteps) {
     if (signal?.aborted)
-      return { text, toolCalls, modifications, messages, usage, stopReason: 'aborted', steps }
+      return {
+        text,
+        toolCalls,
+        modifications,
+        messages,
+        usage,
+        stopReason: 'aborted',
+        steps,
+        hitStepLimit: false,
+      }
 
     steps++
 
@@ -304,7 +316,8 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
     }
   }
 
-  if (steps >= maxSteps && stopReason === 'tool_use') {
+  const hitStepLimit = steps >= maxSteps && stopReason === 'tool_use'
+  if (hitStepLimit) {
     debugAiChat('[agent] hit the %d step limit with tools still pending', maxSteps)
   }
 
@@ -322,7 +335,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
     text += `\n\n${UNVERIFIED_EDIT_NOTE}`
   }
 
-  return { text, toolCalls, modifications, messages, usage, stopReason, steps }
+  return { text, toolCalls, modifications, messages, usage, stopReason, steps, hitStepLimit }
 }
 
 export const UNVERIFIED_EDIT_NOTE =

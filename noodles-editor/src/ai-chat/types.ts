@@ -264,6 +264,9 @@ export interface ClaudeResponse {
     cachedInputTokens?: number
     costUsd?: number
   }
+  // The run ran out of steps with tools still pending. Absent for agents that run their own
+  // loop (ACP).
+  hitStepLimit?: boolean
 }
 
 export interface ToolCall {
