@@ -974,11 +974,7 @@ export default function TimelineEditor() {
         <MapToolLayer mapRef={mapRef} basemapEnabled isRendering={isRendering} />
       </ReactMapGL>
     ) : (
-      <DeckGL
-        ref={ref => setRef(deckRef, ref?.deck)}
-        {...deckProps}
-        {...(displayResolution || {})}
-      />
+      <DeckGL ref={deck => setRef(deckRef, deck)} {...deckProps} {...(displayResolution || {})} />
     )
     return (
       <div

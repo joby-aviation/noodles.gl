@@ -31,9 +31,9 @@ describe('rendering defaults', () => {
           canvas,
           width: 16,
           height: 16,
-          onWebGLInitialized: context => {
+          onDeviceInitialized: device => {
             clearTimeout(timeout)
-            resolve(context as WebGL2RenderingContext)
+            resolve(device.handle as WebGL2RenderingContext)
           },
         })
       })

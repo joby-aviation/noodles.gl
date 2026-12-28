@@ -150,7 +150,8 @@ describe('globe-view', () => {
     expect(view).toMatchObject({
       type: 'GlobeView',
       id: 'globe',
-      resolution: 4,
+      // deck counts cells around the globe
+      resolution: 90,
       viewState: { bearing: 30, pitch: 45 },
     })
   })
